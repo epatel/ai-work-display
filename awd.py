@@ -9,15 +9,20 @@ Environment:
 
 Examples:
   awd.py plan "Read the code" "Write the fix" "Run tests" --goal "Fix login bug"
-  awd.py plan --file plan.json          # {"goal": ..., "tasks": [{"title": ..., "subtasks": [...]}]}
+  awd.py plan --file plan.json          # {"goal": ..., "tasks": [{"title": ..., "status": ..., "subtasks": [...]}]}
   awd.py add "Update docs" --parent 2
   awd.py start 1
-  awd.py done 1 "found it in auth.py"
-  awd.py fail 3 "2 tests fail"
+  awd.py done 1 -m "found it in auth.py"
+  awd.py done 2.1 2.2 2.3               # several tasks in one call
+  awd.py done 1 2 --earlier             # finished before reporting started (no times)
+  awd.py fail 3 -m "2 tests fail"
   awd.py log "Tests are slow, running only unit tests" --level warn
-  awd.py ask "Use approach A or B?" --wait 300
-  awd.py feedback --wait 0
+  awd.py ask "Commit and push?" --options "Yes" "Commit only" "No"
+  awd.py ask "Use approach A or B?" --options A B --wait 300
+  awd.py feedback
   awd.py state done "All finished"
+
+Every call prints "ok", and a NOTE when the person has sent messages you have not read.
 """
 
 from __future__ import annotations
@@ -26,6 +31,7 @@ import argparse
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -49,10 +55,23 @@ def call(method: str, path: str, data: dict | None = None, timeout: float = 30) 
         sys.exit(f"awd: cannot reach {url}: {e.reason} (is the server running?)")
 
 
+def clock(ts: float) -> str:
+    return time.strftime("%H:%M:%S", time.localtime(ts))
+
+
+def report(result: dict) -> None:
+    """Confirm the call, and point out unread messages from the person."""
+    print("ok")
+    n = result.get("unread", 0)
+    if n:
+        print(f"NOTE: {n} unread message(s) from the person. Read them now with: awd feedback")
+
+
 def print_messages(result: dict) -> int:
     msgs = result.get("messages", [])
     for m in msgs:
-        print(f"USER: {m['text']}")
+        re = f' (re: "{m["re"]}")' if m.get("re") else ""
+        print(f"USER {clock(m['ts'])}{re}: {m['text']}")
     if not msgs:
         print("(no feedback)")
     return 0
@@ -69,31 +88,38 @@ def cmd_plan(a, base):
         data = {"tasks": a.titles}
     if a.goal:
         data["goal"] = a.goal
-    print("task ids:", " ".join(call("PUT", base + "/plan", data)["ids"]))
+    r = call("PUT", base + "/plan", data)
+    print("task ids:", " ".join(r["ids"]))
+    report(r)
 
 
 def cmd_add(a, base):
     data = {"title": a.title, "parent": a.parent, "id": a.id}
-    print(call("POST", base + "/tasks", {k: v for k, v in data.items() if v})["id"])
+    r = call("POST", base + "/tasks", {k: v for k, v in data.items() if v})
+    print("task id:", r["id"])
+    report(r)
 
 
 def cmd_status(a, base):
-    data = {"status": a.status}
+    data = {"status": a.status, "earlier": a.earlier}
     if a.note is not None:
         data["note"] = a.note
-    call("PATCH", task_path(base, a.id), data)
+    r = {}
+    for tid in a.ids:
+        r = call("PATCH", task_path(base, tid), data)
+    report(r)
 
 
 def cmd_note(a, base):
-    call("PATCH", task_path(base, a.id), {"note": a.note})
+    report(call("PATCH", task_path(base, a.id), {"note": a.note}))
 
 
 def cmd_log(a, base):
-    call("POST", base + "/log", {"message": a.message, "level": a.level, "task": a.task})
+    report(call("POST", base + "/log", {"message": a.message, "level": a.level, "task": a.task}))
 
 
 def cmd_state(a, base):
-    call("PATCH", base, {"state": a.state, "message": a.message})
+    report(call("PATCH", base, {"state": a.state, "message": a.message}))
 
 
 def wait_feedback(base, wait):
@@ -101,11 +127,12 @@ def wait_feedback(base, wait):
 
 
 def cmd_ask(a, base):
-    call("POST", base + "/log", {"message": a.question, "level": "question"})
-    r = wait_feedback(base, a.wait)
-    if r.get("messages"):
-        call("PATCH", base, {"state": "working", "message": ""})
-    return print_messages(r)
+    r = call("POST", base + "/questions", {"text": a.question, "options": a.options, "task": a.task})
+    if not a.wait:
+        report(r)
+        print("The question is on the page. The answer arrives with your next awd call.")
+        return 0
+    return print_messages(wait_feedback(base, a.wait))
 
 
 def cmd_feedback(a, base):
@@ -117,7 +144,7 @@ def cmd_show(a, base):
 
 
 def cmd_remove(a, base):
-    call("DELETE", base)
+    report(call("DELETE", base))
 
 
 STATUS_COMMANDS = [("start", "in_progress"), ("done", "done"), ("fail", "failed"),
@@ -143,9 +170,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_add)
 
     for name, status in STATUS_COMMANDS:
-        s = sub.add_parser(name, help=f"mark a task {status}")
-        s.add_argument("id")
-        s.add_argument("note", nargs="?")
+        s = sub.add_parser(name, help=f"mark one or more tasks {status}")
+        s.add_argument("ids", nargs="+", metavar="id")
+        s.add_argument("-m", "--note", help="short note shown under the task")
+        s.add_argument("--earlier", action="store_true", help="it happened before reporting started (no times)")
         s.set_defaults(func=cmd_status, status=status)
 
     s = sub.add_parser("note", help="set a task's note")
@@ -164,9 +192,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("message", nargs="?", default="")
     s.set_defaults(func=cmd_state)
 
-    s = sub.add_parser("ask", help="ask the user a question and wait for the answer")
+    s = sub.add_parser("ask", help="ask the person a question, with ready-made answers as buttons")
     s.add_argument("question")
-    s.add_argument("--wait", type=float, default=300, help="seconds to wait (default 300)")
+    s.add_argument("--options", nargs="+", default=[], metavar="ANSWER", help="answers shown as buttons")
+    s.add_argument("--task", help="task id the question belongs to (shown next to it)")
+    s.add_argument("--wait", type=float, default=0,
+                   help="block up to N seconds for the answer (default: return at once)")
     s.set_defaults(func=cmd_ask)
 
     s = sub.add_parser("feedback", help="read messages the user sent from the page")

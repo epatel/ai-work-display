@@ -43,7 +43,14 @@ def migrate_0_to_1(data: dict) -> dict:
     return data
 
 
-MIGRATIONS = [migrate_0_to_1]
+def migrate_1_to_2(data: dict) -> dict:
+    """Version 2 adds questions with ready-made answers."""
+    for agent in data.get("agents", {}).values():
+        agent.setdefault("questions", [])
+    return data
+
+
+MIGRATIONS = [migrate_0_to_1, migrate_1_to_2]
 STATE_VERSION = len(MIGRATIONS)
 
 
@@ -109,6 +116,7 @@ class Store:
                 "tasks": [],
                 "events": [],
                 "feedback": [],
+                "questions": [],
                 "created": now(),
                 "updated": now(),
             }
@@ -151,7 +159,7 @@ def normalize_tasks(items, prefix: str = "") -> list[dict]:
         if not isinstance(item, dict) or not str(item.get("title", "")).strip():
             raise BadRequest(f"task {prefix}{i} needs a title")
         tid = str(item.get("id") or f"{prefix}{i}")
-        status = item.get("status", "pending")
+        status = item.get("status", item.get("state", "pending"))
         if status not in STATUSES:
             raise BadRequest(f"task {tid}: unknown status {status!r}")
         out.append({
@@ -185,15 +193,22 @@ def merge_timestamps(old: list[dict], new: list[dict]) -> None:
         t.update({k: p[k] for k in ("started", "finished") if k in p})
 
 
-def apply_status(task: dict, status: str, note: str | None) -> bool:
-    """Set a task's status (and note); return True if the status changed."""
+def apply_status(task: dict, status: str, note: str | None, earlier: bool = False) -> bool:
+    """Set a task's status (and note); return True if the status changed.
+
+    earlier=True: the task reached this status before reporting started, so it gets
+    no times (the page shows "earlier").
+    """
     if status not in STATUSES:
         raise BadRequest(f"unknown status {status!r}; use one of {sorted(STATUSES)}")
     old = task["status"]
     task["status"] = status
     if note is not None:
         task["note"] = note
-    if status == "in_progress" and "started" not in task:
+    if earlier:
+        task.pop("started", None)
+        task.pop("finished", None)
+    elif status == "in_progress" and "started" not in task:
         task["started"] = now()
     if status in {"done", "failed", "skipped"}:
         task["finished"] = now()
@@ -213,6 +228,15 @@ async def body(request: web.Request) -> dict:
     if not isinstance(data, dict):
         raise BadRequest("body must be a JSON object")
     return data
+
+
+def unread(agent: dict) -> int:
+    return sum(1 for f in agent["feedback"] if not f["delivered"])
+
+
+def ok(agent: dict, **extra) -> web.Response:
+    """Every agent call reports unread messages, so the agent learns of them at once."""
+    return web.json_response({"ok": True, "unread": unread(agent), **extra})
 
 
 routes = web.RouteTableDef()
@@ -265,7 +289,7 @@ async def update_agent(request):
     if "goal" in data:
         agent["goal"] = str(data["goal"])
     await store.changed(agent)
-    return web.json_response({"ok": True})
+    return ok(agent)
 
 
 @routes.delete("/api/agents/{name}")
@@ -297,7 +321,7 @@ async def put_plan(request):
         agent["state"] = "working"
     store.event(agent, "plan", str(data.get("message", "")) or f"plan with {len(ids)} tasks")
     await store.changed(agent)
-    return web.json_response({"ok": True, "ids": ids})
+    return ok(agent, ids=ids)
 
 
 @routes.post("/api/agents/{name}/tasks")
@@ -321,7 +345,7 @@ async def add_task(request):
     siblings.append(task)
     store.event(agent, "added", "", task=task["id"], title=task["title"])
     await store.changed(agent)
-    return web.json_response({"ok": True, "id": task["id"]})
+    return ok(agent, id=task["id"])
 
 
 @routes.patch("/api/agents/{name}/tasks/{tid}")
@@ -334,7 +358,7 @@ async def update_task(request):
     if "title" in data:
         task["title"] = str(data["title"])
     if "status" in data:
-        if apply_status(task, data["status"], data.get("note")):
+        if apply_status(task, data["status"], data.get("note"), bool(data.get("earlier"))):
             store.event(agent, "task", data.get("note") or "", task=task["id"],
                         title=task["title"], status=data["status"])
     elif "note" in data:
@@ -343,7 +367,7 @@ async def update_task(request):
     if data.get("status") == "in_progress" and agent["state"] in {"idle", "waiting"}:
         agent["state"] = "working"
     await store.changed(agent)
-    return web.json_response({"ok": True})
+    return ok(agent)
 
 
 @routes.delete("/api/agents/{name}/tasks/{tid}")
@@ -365,7 +389,7 @@ async def delete_task(request):
         raise web.HTTPNotFound(text=json.dumps({"error": f"no task {tid!r}"}), content_type="application/json")
     store.event(agent, "removed", "", task=tid, title=task["title"])
     await store.changed(agent)
-    return web.json_response({"ok": True})
+    return ok(agent)
 
 
 @routes.post("/api/agents/{name}/log")
@@ -380,12 +404,59 @@ async def post_log(request):
     if level not in {"info", "warn", "error", "question", "success"}:
         raise BadRequest(f"unknown level {level!r}")
     agent = store.agent(request.match_info["name"])
-    store.event(agent, "log", message, level=level, task=data.get("task"))
     if level == "question":
-        agent["state"] = "waiting"
-        agent["message"] = message
+        qid = add_question(store, agent, {"text": message, "options": [], "task": data.get("task")})
+        await store.changed(agent)
+        return ok(agent, id=qid)
+    store.event(agent, "log", message, level=level, task=data.get("task"))
     await store.changed(agent)
-    return web.json_response({"ok": True})
+    return ok(agent)
+
+
+@routes.post("/api/agents/{name}/questions")
+async def post_question(request):
+    """Ask the person: {"text": "...", "options": ["Yes", "No"], "task": "..."}
+
+    The page shows each option as a button. The answer arrives as a feedback message.
+    """
+    store = request.app["store"]
+    agent = store.agent(request.match_info["name"])
+    question = parse_question(await body(request))
+    if question["task"] is not None:
+        find_task(agent, question["task"])
+    qid = add_question(store, agent, question)
+    await store.changed(agent)
+    return ok(agent, id=qid)
+
+
+def valid_option(o) -> bool:
+    return isinstance(o, str) and bool(o.strip())
+
+
+def parse_question(data: dict) -> dict:
+    text = str(data.get("text", "")).strip()
+    if not text:
+        raise BadRequest("text is required")
+    options = data.get("options") or []
+    if not isinstance(options, list) or not all(map(valid_option, options)):
+        raise BadRequest("options must be a list of non-empty strings")
+    task = data.get("task")
+    return {"text": text, "options": [o.strip() for o in options], "task": None if task is None else str(task)}
+
+
+def add_question(store: Store, agent: dict, question: dict) -> str:
+    """question: {"text", "options", "task"} as parse_question returns it."""
+    qid = uuid.uuid4().hex[:8]
+    text, task = question["text"], question["task"]
+    agent["questions"].append({"id": qid, "ts": now(), **question, "answer": None, "answered": None})
+    store.event(agent, "log", text, level="question", qid=qid, task=task)
+    agent["state"] = "waiting"
+    agent["message"] = text
+    return qid
+
+
+def open_questions(agent: dict) -> list[dict]:
+    return [q for q in agent["questions"] if q["answered"] is None]
 
 
 @routes.get("/api/agents/{name}/feedback")
@@ -401,7 +472,14 @@ async def get_feedback(request):
     pending = await wait_for_feedback(store, name, parse_wait(request.query.get("wait", 0)))
     if pending and request.query.get("peek") not in {"1", "true"}:
         await mark_delivered(store, store.agent(name), pending)
-    return web.json_response({"messages": [{"id": f["id"], "ts": f["ts"], "text": f["text"]} for f in pending]})
+    return web.json_response({"messages": [message_out(f) for f in pending]})
+
+
+def message_out(f: dict) -> dict:
+    out = {"id": f["id"], "ts": f["ts"], "text": f["text"]}
+    if f.get("question"):
+        out["re"] = f["question"]
+    return out
 
 
 def parse_wait(value) -> float:
@@ -439,17 +517,36 @@ async def mark_delivered(store: Store, agent: dict, pending: list[dict]) -> None
 async def post_feedback(request):
     """Send a message to the agent (the page does this over the WebSocket too)."""
     data = await body(request)
-    await add_feedback(request.app["store"], request.match_info["name"], str(data.get("text", "")))
+    await add_feedback(request.app["store"], request.match_info["name"], str(data.get("text", "")),
+                       data.get("reply_to"))
     return web.json_response({"ok": True})
 
 
-async def add_feedback(store: Store, name: str, text: str) -> None:
+def answer_question(agent: dict, reply_to) -> dict | None:
+    """Mark the question answered. A free reply answers the only open question, if there is one."""
+    pending = open_questions(agent)
+    if reply_to is None:
+        return pending[0] if len(pending) == 1 else None
+    for q in pending:
+        if q["id"] == reply_to:
+            return q
+    raise BadRequest(f"no open question {reply_to!r}")
+
+
+async def add_feedback(store: Store, name: str, text: str, reply_to=None) -> None:
     text = text.strip()
     if not text:
         raise BadRequest("text is required")
     agent = store.agent(name)
-    agent["feedback"].append({"id": uuid.uuid4().hex[:8], "ts": now(), "text": text, "delivered": None})
-    store.event(agent, "feedback", text)
+    question = answer_question(agent, reply_to)
+    fid = uuid.uuid4().hex[:8]
+    agent["feedback"].append({"id": fid, "ts": now(), "text": text, "delivered": None,
+                              "question": question["text"] if question else None})
+    store.event(agent, "feedback", text, fid=fid, qid=question["id"] if question else None)
+    if question:
+        question.update(answer=text, answered=now())
+        if not open_questions(agent) and agent["state"] == "waiting":
+            agent["state"], agent["message"] = "working", ""
     store.signal(name).set()
     await store.changed(agent)
 
@@ -468,7 +565,7 @@ async def websocket(request):
             try:
                 data = json.loads(msg.data)
                 if data.get("type") == "feedback":
-                    await add_feedback(store, str(data["agent"]), str(data.get("text", "")))
+                    await add_feedback(store, str(data["agent"]), str(data.get("text", "")), data.get("reply_to"))
                 elif data.get("type") == "delete":
                     name = str(data["agent"])
                     if store.agents.pop(name, None) is not None:

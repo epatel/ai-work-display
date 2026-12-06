@@ -41,15 +41,22 @@ without reporting.
 
    `awd plan` prints the task ids. Use them in the next calls.
 
-2. **As you work**, mark each task when its state changes. Add a short note when it helps
-   the person understand (what you found, why it failed):
+   **Joining work that is already under way?** Give each task its true status in the
+   plan (`"status": "done"`, plus `"note"` if useful). Tasks finished before you started
+   reporting show as "earlier" on the page, not as work that took no time.
+
+2. **As you work**, mark each task when its state changes. Add a short note with `-m`
+   when it helps the person understand (what you found, why it failed). One call can
+   take several ids:
 
    ```sh
    awd start 1
-   awd done 1 "Reproduced: timeout after 30s idle"
-   awd fail 4 "2 tests fail in test_session.py"
-   awd skip 3 "Not needed, the config already covers it"
-   awd block 2 "Need the API key"
+   awd done 1 -m "Reproduced: timeout after 30s idle"
+   awd done 2.1 2.2 2.3
+   awd fail 4 -m "2 tests fail in test_session.py"
+   awd skip 3 -m "Not needed, the config already covers it"
+   awd block 2 -m "Need the API key"
+   awd done 5 6 --earlier            # finished before you started reporting
    ```
 
    Only one or a few tasks should be `in_progress` at a time. Mark a parent task done
@@ -66,25 +73,42 @@ without reporting.
    awd log "Coverage dropped to 71%" --level warn
    ```
 
-5. **Check for messages** from the person at natural breaks (after each task):
+5. **Read messages from the person.** Every `awd` call prints `ok`. When the person has
+   sent messages you have not read, it also prints a `NOTE: ... unread message(s)` line.
+   Then read them at once:
 
    ```sh
    awd feedback
    ```
 
-   Every line that starts with `USER:` is a message from the person. Treat it like a
-   message in your conversation: follow it, and adjust the plan if it changes things.
-   Acknowledge with `awd log "..."`.
+   Each line looks like `USER 14:02:31: ...`, or `USER 14:02:31 (re: "question"): ...`
+   when it answers one of your questions. Compare the time with your own actions.
+   A message on the page has the same weight as one in your chat: follow it, and adjust
+   the plan if it changes things. If the page and the chat disagree, ask. Acknowledge
+   with `awd log "..."`.
 
-6. **When you need a decision**, ask and wait for the answer:
+6. **When you need a decision, ask with ready-made answers.** The page shows each
+   option as a button, so the person answers with one click (they can also type their
+   own answer). Give 2–4 short options that cover the likely answers:
 
    ```sh
-   awd ask "Delete the old migration files, or keep them?" --wait 300
+   awd ask "Commit and push?" --options "Yes, commit and push" "Commit only" "No, wait"
+   awd ask "Delete the old migration files?" --options "Delete" "Keep" --task 3
    ```
 
-   If it prints `(no feedback)`, decide yourself if it is safe, or ask again in your chat.
+   `--task` shows the question next to that task in the plan; mark the task `block`ed
+   too if it cannot go on. `ask` returns at once: keep working on what does not depend
+   on the answer, and the answer arrives with your next `awd` call (the `NOTE` line).
+   If you also asked in your chat, the first answer from either place counts.
+   Only when you can do nothing else, wait for the answer:
 
-7. **When you finish**, set the final state:
+   ```sh
+   awd ask "Which database: Postgres or SQLite?" --options Postgres SQLite --wait 300
+   ```
+
+   If that prints `(no feedback)`, decide yourself if it is safe, or ask in your chat.
+
+7. **When you finish**, read any unread messages first, then set the final state:
 
    ```sh
    awd state done "Login timeout fixed; all tests pass"
@@ -96,5 +120,6 @@ without reporting.
 
 - Post the plan before you change anything.
 - Never leave a task `in_progress` when you have moved on from it.
-- The page is for the person: write titles and notes in plain words, not internal jargon.
+- When a call prints a `NOTE` about unread messages, run `awd feedback` before you go on.
+- The page is for the person: write titles, notes and questions in plain words, not internal jargon.
 - Reporting must not stop your work. If a call fails, continue.

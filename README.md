@@ -49,18 +49,24 @@ All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on fi
 |---|---|---|---|
 | PUT | `/api/agents/{name}/plan` | `{goal?, tasks: [str \| {id?, title, status?, note?, subtasks?}]}` | Replace the task list |
 | POST | `/api/agents/{name}/tasks` | `{title, parent?, id?, status?}` | Add a task |
-| PATCH | `/api/agents/{name}/tasks/{id}` | `{status?, note?, title?}` | Update a task |
+| PATCH | `/api/agents/{name}/tasks/{id}` | `{status?, note?, title?, earlier?}` | Update a task (`earlier`: happened before reporting, no times) |
 | DELETE | `/api/agents/{name}/tasks/{id}` | | Remove a task |
+| POST | `/api/agents/{name}/questions` | `{text, options?: [str], task?}` | Ask the person; options become answer buttons |
 | POST | `/api/agents/{name}/log` | `{message, level?: info\|success\|warn\|error\|question, task?}` | Activity line (`question` sets the state to waiting) |
 | PATCH | `/api/agents/{name}` | `{state?: working\|idle\|waiting\|done\|error, message?, goal?}` | Agent state |
 | GET | `/api/agents/{name}/feedback` | `?wait=SECONDS&peek=1` | Read user messages; long-polls up to `wait` |
-| POST | `/api/agents/{name}/feedback` | `{text}` | Send a message to the agent |
+| POST | `/api/agents/{name}/feedback` | `{text, reply_to?}` | Send a message to the agent (`reply_to`: question id) |
 | GET | `/api/agents`, `/api/agents/{name}` | | Current state |
 | DELETE | `/api/agents/{name}` | | Remove the tab |
 | GET | `/instructions` | `?agent=NAME` | Agent instructions (markdown), filled in for this server |
 | GET | `/ws` | | WebSocket: `snapshot`, `agent`, `removed` messages |
 
 Task statuses: `pending`, `in_progress`, `done`, `failed`, `skipped`, `blocked`.
+
+Agent calls answer `{"ok": true, "unread": N, ...}`, so `awd` can tell the agent about
+unread messages on every call. Feedback messages come back as `{id, ts, text, re?}`,
+where `re` is the question they answer. A free-text reply answers the only open question,
+if exactly one is open.
 
 ## Files
 

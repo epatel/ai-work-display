@@ -52,7 +52,18 @@
   .bar { flex: 1; height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; display: flex; }
   .bar span { display: block; height: 100%; transition: width .3s; }
 
-  #question { margin: 12px 0 0; padding: 10px 12px; border: 1px solid #f2b84b55; background: #f2b84b14; border-radius: 6px; color: var(--amber); }
+  #question { margin: 12px 0 0; display: flex; flex-direction: column; gap: 8px; }
+  .q { padding: 10px 12px; border: 1px solid #f2b84b55; background: #f2b84b14; border-radius: 6px; color: var(--amber); }
+  .q .q-text { white-space: pre-wrap; }
+  .opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .opt { background: var(--panel2); color: var(--text); border: 1px solid #f2b84b88; border-radius: 14px;
+         padding: 3px 12px; font: 500 12.5px inherit; cursor: pointer; }
+  .opt:hover { background: var(--amber); color: #1a1408; border-color: var(--amber); }
+  .q .hint { font-size: 11.5px; color: var(--faint); margin-top: 6px; }
+  .task .q { grid-column: 2 / -1; margin-top: 4px; padding: 6px 10px; font-size: 13px; }
+  .answered { font-size: 12px; color: var(--violet); }
+  .read { font: 11px var(--mono); color: var(--faint); margin-left: 8px; }
+  .read.unread { color: var(--amber); }
 
   ul.tasks { list-style: none; margin: 0; padding: 0; }
   ul.tasks ul.tasks { margin-left: 22px; border-left: 1px solid var(--line); padding-left: 6px; }
@@ -202,9 +213,13 @@ function renderAgent(a) {
   $("goal").textContent = a.goal;
   $("status-line").firstElementChild.className = `dot ${a.state}`;
   $("state").textContent = a.state + (a.message && a.state !== "waiting" ? ` — ${a.message}` : "");
-  const q = a.state === "waiting" && a.message;
-  $("question").hidden = !q;
-  if (q) $("question").textContent = `Agent is waiting: ${a.message}`;
+  const open = (a.questions || []).filter((q) => !q.answered);
+  const banner = open.filter((q) => !q.task);
+  const legacy = !open.length && a.state === "waiting" && a.message;
+  $("question").hidden = !banner.length && !legacy;
+  $("question").innerHTML = legacy ? `<div class="q">Agent is waiting: ${esc(a.message)}</div>`
+    : banner.map((q) => questionBox(q, true)).join("");
+  $("fb-text").placeholder = open.length === 1 ? `Answer: ${open[0].text}` : "Message the agent… (Shift+Enter: newline)";
 
   const l = leaves(a.tasks), n = l.length || 1;
   const counts = {}; for (const t of l) counts[t.status] = (counts[t.status] || 0) + 1;
@@ -212,10 +227,13 @@ function renderAgent(a) {
     .map((s) => `<span style="width:${(100 * counts[s]) / n}%;background:${COLOR[s]}"></span>`).join("");
   $("progress-text").textContent = l.length ? `${counts.done || 0}/${l.length} done` : "";
 
-  $("tasks").innerHTML = a.tasks.length ? taskList(a.tasks) : `<li class="none">No tasks yet.</li>`;
+  const byTask = {}; for (const q of open) if (q.task) byTask[q.task] = q;
+  $("tasks").innerHTML = a.tasks.length ? taskList(a.tasks, byTask) : `<li class="none">No tasks yet.</li>`;
 
   const sc = $("events-scroll"), atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
-  $("events").innerHTML = a.events.map(eventRow).join("");
+  const ctx = { questions: Object.fromEntries((a.questions || []).map((q) => [q.id, q])),
+                feedback: Object.fromEntries(a.feedback.map((f) => [f.id, f])) };
+  $("events").innerHTML = a.events.map((e) => eventRow(e, ctx)).join("");
   if (atBottom) sc.scrollTop = sc.scrollHeight;
 
   const waiting = a.feedback.filter((f) => !f.delivered).length;
@@ -223,20 +241,43 @@ function renderAgent(a) {
   $("pending-fb").hidden = !waiting;
 }
 
-function taskList(tasks) {
+function questionBox(q, waiting) {
+  const opts = q.options.map((o) => `<button class="opt" data-qid="${esc(q.id)}" data-text="${esc(o)}">${esc(o)}</button>`).join("");
+  return `<div class="q"><div class="q-text">${waiting ? "Agent asks: " : ""}${esc(q.text)}</div>
+    ${opts ? `<div class="opts">${opts}</div>` : ""}
+    <div class="hint">${opts ? "Click an answer, or type your own below." : "Type your answer below."}</div></div>`;
+}
+
+const FINAL = new Set(["done", "failed", "skipped"]);
+function span(t) {
+  // A parent's time spans its subtasks' times.
+  const all = [...walk([t])].filter((x) => x.started);
+  if (!all.length) return null;
+  const fin = all.map((x) => x.finished);
+  return [Math.min(...all.map((x) => x.started)), fin.includes(undefined) ? undefined : Math.max(...fin)];
+}
+function taskTime(t) {
+  const sp = span(t);
+  if (sp) return dur(sp[0], FINAL.has(t.status) ? (t.finished ?? sp[1]) : sp[1]);
+  return FINAL.has(t.status) ? "earlier" : "";
+}
+
+function taskList(tasks, byTask) {
   return tasks.map((t) => {
-    const time = t.started ? dur(t.started, t.finished) : "";
+    const time = taskTime(t);
+    const live = t.status === "in_progress" && t.started ? ` data-started="${t.started}"` : "";
     const icon = t.status === "in_progress" ? `<span class="spin">${ICON.in_progress}</span>` : ICON[t.status];
     return `<li><div class="task s-${t.status}">
       <span class="icon">${icon}</span>
       <span class="title"><span class="id">${esc(t.id)}</span>${esc(t.title)}</span>
-      <span class="time">${time}</span>
+      <span class="time"${live} title="${time === "earlier" ? "Done before reporting started" : ""}">${time}</span>
       ${t.note ? `<span class="note">${esc(t.note)}</span>` : ""}
-    </div>${t.subtasks.length ? `<ul class="tasks">${taskList(t.subtasks)}</ul>` : ""}</li>`;
+      ${byTask[t.id] ? questionBox(byTask[t.id], false) : ""}
+    </div>${t.subtasks.length ? `<ul class="tasks">${taskList(t.subtasks, byTask)}</ul>` : ""}</li>`;
   }).join("");
 }
 
-function eventRow(e) {
+function eventRow(e, ctx) {
   const ref = e.task ? `<span class="ref">#${esc(e.task)}</span> ` : "";
   let cls = "sys", mark = "·", text;
   switch (e.kind) {
@@ -244,8 +285,20 @@ function eventRow(e) {
       text = `${ref}${esc(e.title)} → ${esc(e.status.replace("_", " "))}${e.message ? `\n${esc(e.message)}` : ""}`; break;
     case "log": cls = e.level === "info" ? "" : e.level;
       mark = { info: "›", warn: "!", error: "✗", question: "?", success: "✓" }[e.level] || "›";
-      text = ref + esc(e.message); break;
-    case "feedback": cls = "user"; mark = "»"; text = `<span class="who">you</span>${esc(e.message)}`; break;
+      text = ref + esc(e.message);
+      if (e.qid && ctx.questions[e.qid]) {
+        const q = ctx.questions[e.qid];
+        text += q.answered ? `\n<span class="answered">→ ${esc(q.answer)}</span>`
+          : q.options.length ? `<div class="opts">${q.options.map((o) => `<button class="opt" data-qid="${esc(q.id)}" data-text="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : "";
+      }
+      break;
+    case "feedback": {
+      cls = "user"; mark = "»";
+      const f = ctx.feedback[e.fid];
+      const read = !f ? "" : f.delivered ? `<span class="read">read ${clock(f.delivered)}</span>`
+        : `<span class="read unread">not read yet</span>`;
+      text = `<span class="who">you</span>${esc(e.message)}${read}`; break;
+    }
     case "plan": mark = "≡"; text = esc(e.message); break;
     case "state": mark = "◆"; text = `state → ${esc(e.state)}${e.message ? ` — ${esc(e.message)}` : ""}`; break;
     case "added": mark = "+"; text = `${ref}added ${esc(e.title)}`; break;
@@ -269,6 +322,11 @@ $("fb").addEventListener("submit", (e) => {
   $("fb-text").value = ""; $("fb-text").style.height = "";
   $("events-scroll").scrollTop = 1e9;
 });
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".opt"); if (!b || !current || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({ type: "feedback", agent: current, text: b.dataset.text, reply_to: b.dataset.qid }));
+  b.closest(".opts").querySelectorAll(".opt").forEach((o) => (o.disabled = true));
+});
 $("fb-text").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("fb").requestSubmit(); }
 });
@@ -283,7 +341,8 @@ document.querySelectorAll(".copy-connect").forEach((b) => b.addEventListener("cl
   try { await navigator.clipboard.writeText(connectLine); b.textContent = "copied"; }
   catch { b.textContent = "copy failed"; } setTimeout(() => (b.textContent = old), 1200);
 }));
-setInterval(() => { if (current && agents[current]) renderAgent(agents[current]); }, 1000);
+// Tick running task timers without rebuilding the page (that would eat clicks).
+setInterval(() => document.querySelectorAll(".time[data-started]").forEach((el) => (el.textContent = dur(+el.dataset.started))), 1000);
 connect();
 </script>
 </body>
