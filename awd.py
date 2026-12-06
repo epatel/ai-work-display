@@ -23,6 +23,7 @@ Examples:
   awd.py log - < diagram.md             # multi-line text; ```mermaid blocks render as diagrams
   awd.py feedback
   awd.py watch                          # in the background: exits with the next message
+  awd.py retro - < retro.md             # when asked: how the work went, and feedback
   awd.py state done "All finished"
 
 Every call prints "ok", and a NOTE when the person has sent messages you have not read.
@@ -182,6 +183,10 @@ def cmd_watch(a, base):
     return 0
 
 
+def cmd_retro(a, base):
+    report(call("POST", base + "/retros", {"text": text_arg(a.text)}))
+
+
 def cmd_show(a, base):
     print(json.dumps(call("GET", base), indent=2))
 
@@ -267,6 +272,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-m", "--note", help="caption ('-' reads stdin)")
     s.add_argument("--task", help="task id the files belong to")
     s.set_defaults(func=cmd_attach)
+
+    s = sub.add_parser("retro", help="post a retrospective: how the work went, and your feedback (markdown)")
+    s.add_argument("text", help="the text, or '-' to read it from stdin")
+    s.set_defaults(func=cmd_retro)
 
     s = sub.add_parser("watch", help="wait until the person sends a message, print it, exit (run it in the background)")
     s.add_argument("--timeout", type=float, default=0, help="give up after N seconds (default: wait forever)")

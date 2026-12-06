@@ -152,6 +152,28 @@ without reporting.
 
    Use `awd state error "..."` if you have to stop because of a problem.
 
+9. **When the person asks for a retrospective**, look back on the whole task list and
+   answer with `awd retro` (markdown; it shows as its own card on the page, which the
+   person can copy). Be specific and honest, and keep it short:
+
+   ```sh
+   awd retro - <<'EOF'
+   ## How it went
+   7 of 8 tasks done; the export endpoint took longest (the query was slow).
+   ## What went well
+   - ...
+   ## What was hard or slow
+   - ...
+   ## Feedback
+   - Instructions / tools / awd: ...
+   - The code: ...
+   - How I was asked: ...
+   EOF
+   ```
+
+   Name concrete things (a step, a command, a file, a message) and say what would
+   have helped. Write "nothing to add" for a part you have no feedback on.
+
 ## Rules
 
 - Post the plan before you change anything.

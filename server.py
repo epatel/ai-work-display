@@ -80,7 +80,14 @@ def migrate_3_to_4(data: dict) -> dict:
     return data
 
 
-MIGRATIONS = [migrate_0_to_1, migrate_1_to_2, migrate_2_to_3, migrate_3_to_4]
+def migrate_4_to_5(data: dict) -> dict:
+    """Version 5 adds retrospectives: an agent's look back at its work, on request."""
+    for agent in data.get("agents", {}).values():
+        agent.setdefault("retros", [])
+    return data
+
+
+MIGRATIONS = [migrate_0_to_1, migrate_1_to_2, migrate_2_to_3, migrate_3_to_4, migrate_4_to_5]
 STATE_VERSION = len(MIGRATIONS)
 
 
@@ -150,6 +157,7 @@ class Store:
                 "feedback": [],
                 "questions": [],
                 "attachments": [],
+                "retros": [],
                 "session": None,
                 "seen": now(),
                 "created": now(),
@@ -515,6 +523,21 @@ def add_question(store: Store, agent: dict, question: dict) -> str:
 
 def open_questions(agent: dict) -> list[dict]:
     return [q for q in agent["questions"] if q["answered"] is None]
+
+
+@routes.post("/api/agents/{name}/retros")
+async def post_retro(request):
+    """A retrospective (markdown): how the work went, and feedback. {"text": "..."}"""
+    store = request.app["store"]
+    text = str((await body(request)).get("text", "")).strip()
+    if not text:
+        raise BadRequest("text is required")
+    agent = store.agent(request.match_info["name"])
+    rid = uuid.uuid4().hex[:8]
+    agent["retros"].append({"id": rid, "ts": now(), "text": text})
+    store.event(agent, "retro", "", rid=rid)
+    await store.changed(agent)
+    return ok(agent, id=rid)
 
 
 @routes.post("/api/agents/{name}/attachments")

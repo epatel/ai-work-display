@@ -140,6 +140,13 @@
   #remove:hover { color: var(--red); border-color: var(--red); }
   .tab-action + .tab-action { margin-left: 6px; }
   .tab-action:first-of-type { margin-left: auto; }
+  .md-h { display: block; font-weight: 600; color: var(--text); margin-top: 6px; }
+  .md-h:first-child { margin-top: 0; }
+  .retro { margin-top: 6px; border: 1px solid #b18cff66; background: #b18cff0d; border-radius: 6px; white-space: normal; }
+  .retro-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid #b18cff33;
+                font: 600 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--violet); }
+  .retro-head .menu { margin-left: auto; text-transform: none; letter-spacing: 0; }
+  .retro-body { padding: 8px 12px; white-space: pre-wrap; }
   #connect-panel { position: fixed; top: 52px; right: 12px; z-index: 20; width: min(520px, calc(100vw - 24px));
     background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px;
     box-shadow: 0 12px 32px #0008; font-size: 13px; }
@@ -183,6 +190,7 @@
   <section id="plan-col" hidden>
     <div class="section-head">
       <div style="display:flex;align-items:center"><span class="label">Plan</span>
+        <button class="menu tab-action" id="ask-retro" title="Ask the agent to look back on this work and give feedback">ask for feedback</button>
         <button class="menu tab-action" id="remove" title="Remove this agent's tab">remove tab</button></div>
       <div id="goal"></div>
       <div id="status-line"><span class="dot"></span><span id="state"></span></div>
@@ -276,7 +284,8 @@ const diagramCache = new Map();   // source -> rendered SVG (or error HTML)
 let mermaidLib = null, diagramSeq = 0;
 
 function inline(text) {
-  return esc(text).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+  return esc(text).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/^#{1,4} +(.+)$\n?/gm, '<span class="md-h">$1</span>');
 }
 function rich(text) {
   // split() with two capture groups gives [text, lang, code, text, lang, code, ..., text]
@@ -388,7 +397,8 @@ function renderAgent(a) {
   stickToBottom = false;
   const ctx = { questions: Object.fromEntries((a.questions || []).map((q) => [q.id, q])),
                 feedback: Object.fromEntries(a.feedback.map((f) => [f.id, f])),
-                files: Object.fromEntries((a.attachments || []).map((f) => [f.id, f])) };
+                files: Object.fromEntries((a.attachments || []).map((f) => [f.id, f])),
+                retros: Object.fromEntries((a.retros || []).map((r) => [r.id, r])) };
   $("events").innerHTML = a.events.map((e) => eventRow(e, ctx)).join("");
   if (atBottom) sc.scrollTop = sc.scrollHeight;
   Promise.all([renderDiagrams(), loadTextPreviews()]).then(() => { if (atBottom) sc.scrollTop = sc.scrollHeight; });
@@ -466,6 +476,12 @@ function eventRow(e, ctx) {
       const f = ctx.files[e.aid];
       text = `${ref}${e.message ? rich(e.message) : ""}${f ? attachmentCard(f) : "(file removed)"}`; break;
     }
+    case "retro": {
+      cls = "user"; mark = "◇";
+      const r = ctx.retros[e.rid];
+      text = r ? `<div class="retro"><div class="retro-head">Retrospective<button class="menu copy-retro" data-rid="${esc(r.id)}">copy</button></div>
+        <div class="retro-body">${rich(r.text)}</div></div>` : "(retrospective missing)"; break;
+    }
     case "note": mark = "✎"; text = `${ref}${rich(e.message)}`; break;
     default: text = esc(e.message);
   }
@@ -512,6 +528,21 @@ function toggleConnect(open = $("connect-panel").hidden) {
   $("connect-btn").setAttribute("aria-expanded", String(open));
 }
 $("connect-btn").addEventListener("click", () => toggleConnect());
+
+// ---- retrospectives: a ready-made request in the message box, and copy for the answer
+const RETRO_REQUEST = "Please look back on this work and write a short retrospective with `awd retro -`: " +
+  "how did the task list go, what went well, what was hard or slow, and do you have feedback on any part of it " +
+  "(the instructions, the tools, awd, the code, or how I asked)?";
+$("ask-retro").addEventListener("click", () => {
+  const box = $("fb-text");
+  box.value = RETRO_REQUEST; box.focus();
+  box.style.height = ""; box.style.height = box.scrollHeight + "px";
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".copy-retro"); if (!b || !current) return;
+  const r = (agents[current].retros || []).find((x) => x.id === b.dataset.rid);
+  if (r) copyText(b, r.text);
+});
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") toggleConnect(false); });
 document.addEventListener("click", (e) => {
   if (!$("connect-panel").hidden && !e.target.closest("#connect-panel, #connect-btn")) toggleConnect(false);

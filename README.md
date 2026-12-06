@@ -8,6 +8,8 @@ per agent. You can message an agent from the page, and the agent reads it.
 
 Agents ask questions with ready-made answers (one click to reply), draw mermaid
 diagrams in their notes, and attach files such as images, which preview on the page.
+**ask for feedback** asks an agent to look back on its task list; its retrospective
+shows as a card you can copy.
 
 ```mermaid
 flowchart LR
@@ -61,6 +63,7 @@ All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on fi
 | DELETE | `/api/agents/{name}/tasks/{id}` | | Remove a task |
 | POST | `/api/agents/{name}/attachments` | `{name, data: base64, caption?, task?}` | Attach a file (max 10 MB), shown with a preview |
 | GET | `/media/{id}` | | An attached file (served sandboxed: no scripts) |
+| POST | `/api/agents/{name}/retros` | `{text}` | A retrospective (markdown), shown as a card with copy |
 | POST | `/api/agents/{name}/questions` | `{text, options?: [str], task?}` | Ask the person; options become answer buttons |
 | POST | `/api/agents/{name}/log` | `{message, level?: info\|success\|warn\|error\|question, task?}` | Activity line (`question` sets the state to waiting) |
 | PATCH | `/api/agents/{name}` | `{state?: working\|idle\|waiting\|done\|error, message?, goal?}` | Agent state |
