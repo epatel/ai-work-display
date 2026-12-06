@@ -22,6 +22,7 @@ Examples:
   awd.py attach static/favicon.svg -m "New favicon" --task 2
   awd.py log - < diagram.md             # multi-line text; ```mermaid blocks render as diagrams
   awd.py feedback
+  awd.py watch                          # in the background: exits with the next message
   awd.py state done "All finished"
 
 Every call prints "ok", and a NOTE when the person has sent messages you have not read.
@@ -43,6 +44,14 @@ import urllib.request
 SERVER = os.environ.get("AWD_URL", "http://127.0.0.1:8765")
 
 
+class AwdError(Exception):
+    """A failed call. unreachable=True when the server could not be reached at all."""
+
+    def __init__(self, message: str, unreachable: bool = False):
+        super().__init__(message)
+        self.unreachable = unreachable
+
+
 def call(method: str, path: str, data: dict | None = None, timeout: float = 30) -> dict:
     url = SERVER.rstrip("/") + path
     payload = json.dumps(data).encode() if data is not None else None
@@ -53,9 +62,9 @@ def call(method: str, path: str, data: dict | None = None, timeout: float = 30) 
             return json.loads(resp.read() or b"{}")
     except urllib.error.HTTPError as e:
         detail = e.read().decode(errors="replace")
-        sys.exit(f"awd: {method} {path} -> {e.code}: {detail}")
-    except urllib.error.URLError as e:
-        sys.exit(f"awd: cannot reach {url}: {e.reason} (is the server running?)")
+        raise AwdError(f"awd: {method} {path} -> {e.code}: {detail}")
+    except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+        raise AwdError(f"awd: cannot reach {url}: {getattr(e, 'reason', e)} (is the server running?)", unreachable=True)
 
 
 def text_arg(value):
@@ -147,6 +156,25 @@ def cmd_feedback(a, base):
     return print_messages(wait_feedback(base, a.wait))
 
 
+def cmd_watch(a, base):
+    """Block until the person sends a message, print it, and exit. Meant to run as a
+    background command: the agent is told when it exits. Survives server restarts."""
+    deadline = time.monotonic() + a.timeout if a.timeout else None
+    while deadline is None or time.monotonic() < deadline:
+        wait = 600 if deadline is None else max(1, min(600, deadline - time.monotonic()))
+        try:
+            r = wait_feedback(base, wait)
+        except AwdError as e:
+            if not e.unreachable:
+                raise
+            time.sleep(10)  # server down or restarting: try again
+            continue
+        if r.get("messages"):
+            return print_messages(r)
+    print("(no feedback)")
+    return 0
+
+
 def cmd_show(a, base):
     print(json.dumps(call("GET", base), indent=2))
 
@@ -232,6 +260,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--task", help="task id the files belong to")
     s.set_defaults(func=cmd_attach)
 
+    s = sub.add_parser("watch", help="wait until the person sends a message, print it, exit (run it in the background)")
+    s.add_argument("--timeout", type=float, default=0, help="give up after N seconds (default: wait forever)")
+    s.set_defaults(func=cmd_watch)
+
     sub.add_parser("show", help="print the agent's state as JSON").set_defaults(func=cmd_show)
     sub.add_parser("remove", help="remove the agent's tab").set_defaults(func=cmd_remove)
     return p
@@ -245,7 +277,10 @@ def main(argv=None) -> int:
     global SERVER
     SERVER = a.url
     base = "/api/agents/" + urllib.parse.quote(a.agent, safe="")
-    return a.func(a, base) or 0
+    try:
+        return a.func(a, base) or 0
+    except AwdError as e:
+        sys.exit(str(e))
 
 
 if __name__ == "__main__":

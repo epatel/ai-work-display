@@ -126,6 +126,20 @@ without reporting.
 
    If that prints `(no feedback)`, decide yourself if it is safe, or ask in your chat.
 
+   **Stay reachable while you wait or are idle.** If you can run a command in the
+   background and get told when it ends (for example a background shell command in
+   Claude Code), start this whenever you stop to wait for the person, or finish a
+   turn:
+
+   ```sh
+   awd watch
+   ```
+
+   It waits, through server restarts, until the person sends a message, prints it as
+   `USER ...` lines and exits. Then act on it, and start `awd watch` again when you
+   wait again. Run only one at a time. Without background commands, use
+   `awd feedback` at natural breaks instead.
+
 8. **When you finish**, read any unread messages first, then set the final state:
 
    ```sh

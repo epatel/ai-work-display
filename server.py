@@ -102,6 +102,7 @@ class Store:
         self.agents: dict[str, dict] = {}
         self.clients: set[web.WebSocketResponse] = set()
         self.feedback_signals: dict[str, asyncio.Event] = {}
+        self.closing = False
         self.load()
 
     # ---- persistence
@@ -599,7 +600,8 @@ async def wait_for_feedback(store: Store, name: str, wait: float) -> list[dict]:
         # Re-read the agent each time: it may have been deleted and re-created while waiting.
         pending = [f for f in store.agent(name)["feedback"] if not f["delivered"]]
         remaining = deadline - time.monotonic()
-        if pending or remaining <= 0:
+        stop_waiting = pending or remaining <= 0 or store.closing  # closing: the server is shutting down
+        if stop_waiting:
             return pending
         signal = store.signal(name)
         signal.clear()
@@ -687,7 +689,12 @@ def make_app(state_path: Path) -> web.Application:
     app.router.add_static("/static", STATIC)
 
     async def close_clients(app):
-        for ws in list(app["store"].clients):
+        store = app["store"]
+        # Wake agents' long-polls so they return now, instead of holding shutdown for minutes.
+        store.closing = True
+        for signal in store.feedback_signals.values():
+            signal.set()
+        for ws in list(store.clients):
             await ws.close()
 
     app.on_shutdown.append(close_clients)
@@ -717,7 +724,7 @@ def main() -> None:
     parser.add_argument("--state", type=Path, default=DEFAULT_STATE, help="JSON file for persisted state")
     args = parser.parse_args()
     print(startup_message(args.host, args.port), flush=True)
-    web.run_app(make_app(args.state), host=args.host, port=args.port, print=None)
+    web.run_app(make_app(args.state), host=args.host, port=args.port, print=None, shutdown_timeout=5)
 
 
 if __name__ == "__main__":

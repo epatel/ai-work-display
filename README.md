@@ -44,7 +44,9 @@ If `<my-task>` is left in, the served instructions ask the agent to pick a name 
 
 `GET /instructions` serves [`AGENT_PROMPT.md`](AGENT_PROMPT.md) with this server's URL,
 the path to `awd.py` and the agent name (`?agent=`, optional) already filled in. The agent uses
-`awd.py`. It needs only the Python standard library, not the venv, and it runs on the
+`awd.py`. `awd.py watch` blocks until you send a message and then exits, so an agent
+that can run background commands (Claude Code can) stays reachable from the page while
+it is idle. `awd.py` needs only the Python standard library, not the venv, and it runs on the
 same machine as the server.
 
 ## HTTP API
