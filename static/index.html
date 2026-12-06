@@ -320,7 +320,7 @@ function render() {
   $("tabs").innerHTML = names.map((n) => {
     const a = agents[n], l = leaves(a.tasks), d = l.filter((t) => t.status === "done").length;
     return `<button class="tab ${n === current ? "active" : ""} ${needsAttention(a) ? "attention" : ""}" data-name="${esc(n)}">
-      <span class="dot ${a.state}"></span>${esc(n)}${l.length ? `<span class="count">${d}/${l.length}</span>` : ""}</button>`;
+      <span class="dot ${esc(a.state)}"></span>${esc(n)}${l.length ? `<span class="count">${d}/${l.length}</span>` : ""}</button>`;
   }).join("");
   const attention = names.some((n) => needsAttention(agents[n]));
   document.title = (attention ? "● " : "") + "Agent Work Display";
@@ -553,7 +553,7 @@ function taskList(tasks, byTask, files) {
     const time = taskTime(t);
     const live = t.status === "in_progress" && t.started ? ` data-started="${t.started}"` : "";
     const icon = t.status === "in_progress" ? `<span class="spin"></span>` : ICON[t.status];
-    return `<li><div class="task s-${t.status}">
+    return `<li><div class="task s-${esc(t.status)}">
       <span class="icon">${icon}</span>
       <span class="title"><span class="id">${esc(t.id)}</span>${esc(t.title)}</span>
       <span class="time"${live} title="${time === "earlier" ? "Done before reporting started" : ""}">${time}</span>
@@ -570,7 +570,7 @@ const openPlans = new Set();
 function earlierPlans(plans) {
   if (!plans.length) return "";
   const rows = (tasks, depth = 0) => tasks.map((t) => `<li style="padding-left:${depth * 14}px">
-    <span class="ep-icon s-${t.status}">${ICON[t.status] || "·"}</span> ${esc(t.title)}</li>${rows(t.subtasks || [], depth + 1)}`).join("");
+    <span class="ep-icon s-${esc(t.status)}">${ICON[t.status] || "·"}</span> ${esc(t.title)}</li>${rows(t.subtasks || [], depth + 1)}`).join("");
   const items = plans.map((p, i) => ({ p, i })).reverse().map(({ p, i }) => {
     const l = leaves(p.tasks), d = l.filter((t) => t.status === "done").length;
     return `<details data-plan="${i}"${openPlans.has(i) ? " open" : ""}><summary>${esc(p.goal || "(no goal)")}
@@ -631,7 +631,7 @@ function eventRow(e, ctx) {
     case "note": mark = "✎"; text = `${ref}${rich(e.message)}`; break;
     default: text = esc(e.message);
   }
-  return `<div class="ev ${cls}"><span class="t">${clock(e.ts)}</span><span class="m">${mark}</span><span class="b rich">${text}</span></div>`;
+  return `<div class="ev ${esc(cls)}"><span class="t">${clock(e.ts)}</span><span class="m">${mark}</span><span class="b rich">${text}</span></div>`;
 }
 
 $("tabs").addEventListener("click", (e) => {
