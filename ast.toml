@@ -1,0 +1,13 @@
+# ast (AI setup tool) config. Commit this file and ast.lock with the project.
+# Declined ai.memention.net patterns: context-cards, feature-first, feature-first-advanced, two-tier, project-plan, hooks-over-prose, anthropic-skills
+version = 1
+
+[org]
+repo = "epatel/ast-repo"
+set = "python-service"
+
+[tools]
+add = [
+    "org:card/standing-defaults",
+    "agent-skills:skill/double-check",
+]

@@ -1,0 +1,46 @@
+# Agent Work Display
+
+A local web page that shows, live, what coding agents plan and do. Agents report
+tasks, subtasks, status and log lines over HTTP (`awd.py` or plain JSON). Browsers
+get updates over a WebSocket, with one tab per agent. People message an agent from
+the page, and the agent long-polls for the messages. It is one Python process
+(aiohttp) plus one static HTML page, and runs on localhost with no authentication.
+
+## Known stack — use what you already know
+
+These are standard and used the standard way. There are no cards for them: read the code
+and apply the usual idioms.
+
+- **aiohttp server**: all of it is in `server.py`. Routes are on one `web.RouteTableDef`. State is a single `Store` in `app["store"]`.
+- **Plain JSON-over-HTTP API + one WebSocket** (`/ws`): the server pushes the full agent object on every change (`{"type":"agent"}`), not diffs. A snapshot is sent on connect.
+- **Long-polling** for user feedback: `GET /api/agents/{name}/feedback?wait=N` waits on a per-agent `asyncio.Event`.
+- **Persistence is one JSON file** (`data/state.json`, gitignored), rewritten atomically (tmp + `os.replace`) on every change. It has a top-level `version`. `migrate()` in `server.py` runs the ordered `MIGRATIONS` steps on load.
+- **Frontend is vanilla HTML/CSS/JS** in `static/index.html`, with no build step and no framework. It re-renders the active agent from state with `innerHTML`, and always escapes through `esc()`.
+- **`awd.py` is stdlib-only** (argparse + urllib). Keep it free of dependencies, because agents run it with any `python3`, outside the venv.
+
+## Commands
+
+```sh
+make run                 # create .venv if needed, install requirements, serve http://127.0.0.1:8765/
+make demo                # run a simulated agent against the server (server must run)
+.venv/bin/python server.py --port 8799 --state /tmp/s.json   # second instance for testing
+AWD_AGENT=x python3 awd.py plan "A" "B"                      # report as agent "x"
+```
+
+## Change rules
+
+- The agent protocol has four parts that must agree: `server.py` routes, `awd.py`,
+  `AGENT_PROMPT.md` (what agents are told) and the API table in `README.md`. Change all of them together.
+- When `state.json`'s shape changes, append a step to `MIGRATIONS` (`STATE_VERSION` follows). Never edit a shipped step.
+
+## Code health
+
+- aihealth is pinned to v0.8.1. Install it into the venv once per clone:
+  `.venv/bin/pip install "git+https://github.com/epatel/ai-health@78f091bad7ab79df679a454915fec103564b2c57"  # v0.8.1`
+- Before committing, run `.venv/bin/aihealth delta` and fix new or worsened smells it
+  reports in code you touched (exit code 1 = health degraded).
+- `.venv/bin/aihealth scan .` gives an overview of the codebase.
+
+## Cards
+
+@CARDS.md

@@ -1,0 +1,62 @@
+# Agent Work Display
+
+A live web page that shows what coding agents are doing: their plan (tasks and
+subtasks), what is in progress, what finished, and an activity log. It has one tab
+per agent. You can message an agent from the page, and the agent reads it.
+
+```mermaid
+flowchart LR
+  A[Agent] -- "awd.py / HTTP POST" --> S[Python server<br>aiohttp]
+  S -- "WebSocket" --> B[Browser page<br>tabs per agent]
+  B -- "feedback (WebSocket)" --> S
+  A -- "awd.py feedback / long-poll GET" --> S
+  S --> F[(data/state.json)]
+```
+
+## Run
+
+```sh
+make run            # creates .venv, installs aiohttp, serves http://127.0.0.1:8765/
+make demo           # in another terminal: a fake agent works through a plan
+make tools          # ast status (agent tools); make tools_update runs ast update
+```
+
+Options: `.venv/bin/python server.py --host 0.0.0.0 --port 8765 --state data/state.json`.
+The server listens on localhost only, unless you pass another `--host`. It has no authentication.
+
+## Hook up an agent
+
+Give the agent [`AGENT_PROMPT.md`](AGENT_PROMPT.md), with `<AWD_DIR>` replaced by
+this directory. For example, in a Claude Code session:
+
+> Follow the instructions in /path/to/ai-work-display/AGENT_PROMPT.md. Your agent name is `login-fix`.
+
+The agent uses `awd.py`. It needs only the Python standard library, not the venv.
+
+## HTTP API
+
+All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on first use.
+
+| Method | Path | Body / query | Purpose |
+|---|---|---|---|
+| PUT | `/api/agents/{name}/plan` | `{goal?, tasks: [str \| {id?, title, status?, note?, subtasks?}]}` | Replace the task list |
+| POST | `/api/agents/{name}/tasks` | `{title, parent?, id?, status?}` | Add a task |
+| PATCH | `/api/agents/{name}/tasks/{id}` | `{status?, note?, title?}` | Update a task |
+| DELETE | `/api/agents/{name}/tasks/{id}` | | Remove a task |
+| POST | `/api/agents/{name}/log` | `{message, level?: info\|success\|warn\|error\|question, task?}` | Activity line (`question` sets the state to waiting) |
+| PATCH | `/api/agents/{name}` | `{state?: working\|idle\|waiting\|done\|error, message?, goal?}` | Agent state |
+| GET | `/api/agents/{name}/feedback` | `?wait=SECONDS&peek=1` | Read user messages; long-polls up to `wait` |
+| POST | `/api/agents/{name}/feedback` | `{text}` | Send a message to the agent |
+| GET | `/api/agents`, `/api/agents/{name}` | | Current state |
+| DELETE | `/api/agents/{name}` | | Remove the tab |
+| GET | `/ws` | | WebSocket: `snapshot`, `agent`, `removed` messages |
+
+Task statuses: `pending`, `in_progress`, `done`, `failed`, `skipped`, `blocked`.
+
+## Files
+
+- `server.py`: the HTTP and WebSocket server, which stores state in `data/state.json` (versioned for migrations)
+- `static/index.html`: the page, with no build step
+- `awd.py`: the command-line client for agents
+- `AGENT_PROMPT.md`: instructions to give an agent
+- `demo.sh`: a simulated agent

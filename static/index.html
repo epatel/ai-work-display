@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Work Display</title>
+<style>
+  :root {
+    --bg: #101214; --panel: #171a1d; --panel2: #1e2226; --line: #2a2f35;
+    --text: #e4e6e8; --dim: #8a9199; --faint: #5c636b;
+    --blue: #5aa9ff; --green: #4cc38a; --red: #ff6b6b; --amber: #f2b84b; --violet: #b18cff;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif;
+         display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 16px; padding: 0 16px; border-bottom: 1px solid var(--line);
+           background: var(--panel); min-height: 48px; }
+  header h1 { font: 600 13px var(--mono); letter-spacing: .08em; text-transform: uppercase; margin: 0; color: var(--dim); white-space: nowrap; }
+  #tabs { display: flex; gap: 2px; overflow-x: auto; flex: 1; align-self: stretch; }
+  .tab { display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; background: none; color: var(--dim);
+         font: inherit; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--text); border-bottom-color: var(--blue); }
+  .tab .count { font: 11px var(--mono); color: var(--faint); }
+  .tab.attention { color: var(--amber); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+  .dot.working { background: var(--blue); box-shadow: 0 0 0 3px #5aa9ff22; animation: pulse 1.6s infinite; }
+  .dot.waiting { background: var(--amber); }
+  .dot.done { background: var(--green); }
+  .dot.error { background: var(--red); }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px #5aa9ff00; } }
+  #conn { font: 11px var(--mono); color: var(--faint); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  #conn.ok .dot { background: var(--green); }
+  #conn.bad .dot { background: var(--red); }
+
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+  #empty { grid-column: 1 / -1; display: grid; place-content: center; text-align: center; color: var(--dim); padding: 40px; }
+  #empty code { font-family: var(--mono); background: var(--panel2); padding: 2px 6px; border-radius: 4px; color: var(--text); }
+  section { min-height: 0; display: flex; flex-direction: column; }
+  section + section { border-left: 1px solid var(--line); }
+  .section-head { padding: 16px 20px 12px; border-bottom: 1px solid var(--line); }
+  .label { font: 600 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+  .scroll { overflow-y: auto; flex: 1; min-height: 0; }
+
+  #goal { font-size: 17px; font-weight: 600; margin: 4px 0 6px; }
+  #goal:empty::before { content: "No goal set"; color: var(--faint); font-weight: 400; }
+  #status-line { color: var(--dim); display: flex; gap: 8px; align-items: center; }
+  .progress { display: flex; align-items: center; gap: 10px; margin-top: 12px; font: 12px var(--mono); color: var(--dim); }
+  .bar { flex: 1; height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; display: flex; }
+  .bar span { display: block; height: 100%; transition: width .3s; }
+
+  #question { margin: 12px 0 0; padding: 10px 12px; border: 1px solid #f2b84b55; background: #f2b84b14; border-radius: 6px; color: var(--amber); }
+
+  ul.tasks { list-style: none; margin: 0; padding: 0; }
+  ul.tasks ul.tasks { margin-left: 22px; border-left: 1px solid var(--line); padding-left: 6px; }
+  #tasks { padding: 10px 12px 20px; }
+  .task { padding: 5px 8px; border-radius: 6px; display: grid; grid-template-columns: 20px 1fr auto; gap: 8px; align-items: start; }
+  .task:hover { background: var(--panel); }
+  .task .icon { font: 13px var(--mono); text-align: center; line-height: 20px; }
+  .task .title { line-height: 20px; }
+  .task .id { font: 11px var(--mono); color: var(--faint); margin-right: 6px; }
+  .task .note { grid-column: 2 / -1; font-size: 12.5px; color: var(--dim); margin-top: -2px; white-space: pre-wrap; }
+  .task .time { font: 11px var(--mono); color: var(--faint); line-height: 20px; }
+  .s-pending .icon { color: var(--faint); }
+  .s-in_progress { background: #5aa9ff12; }
+  .s-in_progress .icon { color: var(--blue); }
+  .s-in_progress .title { color: #fff; font-weight: 500; }
+  .s-done .icon { color: var(--green); }
+  .s-done .title { color: var(--dim); }
+  .s-failed .icon, .s-failed .title { color: var(--red); }
+  .s-skipped .icon { color: var(--faint); }
+  .s-skipped .title { color: var(--faint); text-decoration: line-through; }
+  .s-blocked .icon, .s-blocked .title { color: var(--amber); }
+  .spin { display: inline-block; animation: spin 1.2s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .none { color: var(--faint); padding: 12px 8px; }
+
+  #events { padding: 8px 0 16px; font-size: 13px; }
+  .ev { display: grid; grid-template-columns: 58px 14px 1fr; gap: 8px; padding: 4px 20px; }
+  .ev .t { font: 11px var(--mono); color: var(--faint); line-height: 19px; }
+  .ev .m { font: 12px var(--mono); line-height: 19px; text-align: center; }
+  .ev .b { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .ev .b .ref { font: 11px var(--mono); color: var(--faint); }
+  .ev.user { background: #b18cff10; }
+  .ev.user .m, .ev.user .who { color: var(--violet); }
+  .ev.question { background: #f2b84b10; }
+  .ev.question .m, .ev.question .b { color: var(--amber); }
+  .ev.warn .m { color: var(--amber); } .ev.error .m, .ev.error .b { color: var(--red); }
+  .ev.success .m { color: var(--green); }
+  .ev.sys .b { color: var(--dim); }
+  .ev .who { font: 600 11px var(--mono); margin-right: 6px; }
+
+  form { border-top: 1px solid var(--line); padding: 12px 16px; display: flex; gap: 8px; background: var(--panel); }
+  textarea { flex: 1; resize: none; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+             padding: 8px 10px; font: inherit; min-height: 40px; max-height: 160px; }
+  textarea:focus { outline: none; border-color: var(--violet); }
+  button.send { background: var(--violet); color: #14101c; border: 0; border-radius: 6px; padding: 0 16px; font: 600 13px inherit; cursor: pointer; }
+  button.send:disabled { opacity: .4; cursor: default; }
+  .pending-fb { font: 11px var(--mono); color: var(--faint); padding: 0 16px 8px; background: var(--panel); }
+  .menu { margin-left: auto; background: none; border: 1px solid var(--line); color: var(--faint); border-radius: 5px; font: 11px var(--mono); padding: 3px 8px; cursor: pointer; }
+  .menu:hover { color: var(--red); border-color: var(--red); }
+
+  @media (max-width: 800px) {
+    main { grid-template-columns: 1fr; grid-auto-rows: minmax(300px, auto); overflow-y: auto; }
+    section + section { border-left: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent&nbsp;Work</h1>
+  <nav id="tabs"></nav>
+  <div id="conn"><span class="dot"></span><span>connecting</span></div>
+</header>
+<main>
+  <div id="empty">
+    <p>No agents yet.</p>
+    <p>Have an agent run <code>python3 awd.py --agent my-agent plan "First task" "Second task"</code></p>
+  </div>
+  <section id="plan-col" hidden>
+    <div class="section-head">
+      <div style="display:flex;align-items:center"><span class="label">Plan</span>
+        <button class="menu" id="remove" title="Remove this agent's tab">remove tab</button></div>
+      <div id="goal"></div>
+      <div id="status-line"><span class="dot"></span><span id="state"></span></div>
+      <div class="progress"><div class="bar" id="bar"></div><span id="progress-text"></span></div>
+      <div id="question" hidden></div>
+    </div>
+    <div class="scroll"><ul class="tasks" id="tasks"></ul></div>
+  </section>
+  <section id="activity-col" hidden>
+    <div class="section-head"><span class="label">Activity</span></div>
+    <div class="scroll" id="events-scroll"><div id="events"></div></div>
+    <div class="pending-fb" id="pending-fb"></div>
+    <form id="fb">
+      <textarea id="fb-text" rows="1" placeholder="Message the agent… (Shift+Enter: newline)"></textarea>
+      <button class="send" type="submit">Send</button>
+    </form>
+  </section>
+</main>
+<script>
+const ICON = { pending: "○", in_progress: "◐", done: "✓", failed: "✗", skipped: "–", blocked: "!" };
+const COLOR = { done: "var(--green)", in_progress: "var(--blue)", failed: "var(--red)", blocked: "var(--amber)", skipped: "var(--faint)" };
+let agents = {};
+let current = localStorage.getItem("awd-tab");
+let ws, retry = 500;
+const $ = (id) => document.getElementById(id);
+
+function esc(s) { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; }
+function clock(ts) { return new Date(ts * 1000).toLocaleTimeString([], { hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
+function dur(a, b) {
+  const s = Math.max(0, Math.round((b ?? Date.now() / 1000) - a));
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, "0")}s` : `${Math.floor(s / 3600)}h${String(Math.floor(s / 60) % 60).padStart(2, "0")}m`;
+}
+function* walk(tasks) { for (const t of tasks) { yield t; yield* walk(t.subtasks); } }
+function leaves(tasks) { return [...walk(tasks)].filter((t) => !t.subtasks.length); }
+function needsAttention(a) { return a.state === "waiting" || a.state === "error"; }
+
+function connect() {
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  ws.onopen = () => { retry = 500; setConn(true); };
+  ws.onclose = () => { setConn(false); setTimeout(connect, retry = Math.min(retry * 2, 8000)); };
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === "snapshot") agents = msg.agents;
+    else if (msg.type === "agent") agents[msg.agent.name] = msg.agent;
+    else if (msg.type === "removed") delete agents[msg.name];
+    else if (msg.type === "error") console.warn(msg.error);
+    render();
+  };
+}
+function setConn(ok) {
+  $("conn").className = ok ? "ok" : "bad";
+  $("conn").lastElementChild.textContent = ok ? "live" : "reconnecting";
+  $("fb").querySelector("button").disabled = !ok;
+}
+
+function render() {
+  const names = Object.keys(agents).sort((a, b) => agents[b].updated - agents[a].updated);
+  if (!agents[current]) current = names[0];
+  const has = !!current;
+  $("empty").hidden = has; $("plan-col").hidden = !has; $("activity-col").hidden = !has;
+  $("tabs").innerHTML = names.map((n) => {
+    const a = agents[n], l = leaves(a.tasks), d = l.filter((t) => t.status === "done").length;
+    return `<button class="tab ${n === current ? "active" : ""} ${needsAttention(a) ? "attention" : ""}" data-name="${esc(n)}">
+      <span class="dot ${a.state}"></span>${esc(n)}${l.length ? `<span class="count">${d}/${l.length}</span>` : ""}</button>`;
+  }).join("");
+  document.title = (names.some((n) => needsAttention(agents[n])) ? "● " : "") + "Agent Work Display";
+  if (has) renderAgent(agents[current]);
+}
+
+function renderAgent(a) {
+  $("goal").textContent = a.goal;
+  $("status-line").firstElementChild.className = `dot ${a.state}`;
+  $("state").textContent = a.state + (a.message && a.state !== "waiting" ? ` — ${a.message}` : "");
+  const q = a.state === "waiting" && a.message;
+  $("question").hidden = !q;
+  if (q) $("question").textContent = `Agent is waiting: ${a.message}`;
+
+  const l = leaves(a.tasks), n = l.length || 1;
+  const counts = {}; for (const t of l) counts[t.status] = (counts[t.status] || 0) + 1;
+  $("bar").innerHTML = ["done", "skipped", "failed", "blocked", "in_progress"].filter((s) => counts[s])
+    .map((s) => `<span style="width:${(100 * counts[s]) / n}%;background:${COLOR[s]}"></span>`).join("");
+  $("progress-text").textContent = l.length ? `${counts.done || 0}/${l.length} done` : "";
+
+  $("tasks").innerHTML = a.tasks.length ? taskList(a.tasks) : `<li class="none">No tasks yet.</li>`;
+
+  const sc = $("events-scroll"), atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
+  $("events").innerHTML = a.events.map(eventRow).join("");
+  if (atBottom) sc.scrollTop = sc.scrollHeight;
+
+  const waiting = a.feedback.filter((f) => !f.delivered).length;
+  $("pending-fb").textContent = waiting ? `${waiting} message(s) not yet read by the agent` : "";
+  $("pending-fb").hidden = !waiting;
+}
+
+function taskList(tasks) {
+  return tasks.map((t) => {
+    const time = t.started ? dur(t.started, t.finished) : "";
+    const icon = t.status === "in_progress" ? `<span class="spin">${ICON.in_progress}</span>` : ICON[t.status];
+    return `<li><div class="task s-${t.status}">
+      <span class="icon">${icon}</span>
+      <span class="title"><span class="id">${esc(t.id)}</span>${esc(t.title)}</span>
+      <span class="time">${time}</span>
+      ${t.note ? `<span class="note">${esc(t.note)}</span>` : ""}
+    </div>${t.subtasks.length ? `<ul class="tasks">${taskList(t.subtasks)}</ul>` : ""}</li>`;
+  }).join("");
+}
+
+function eventRow(e) {
+  const ref = e.task ? `<span class="ref">#${esc(e.task)}</span> ` : "";
+  let cls = "sys", mark = "·", text;
+  switch (e.kind) {
+    case "task": mark = ICON[e.status] || "·"; cls = { done: "success", failed: "error", blocked: "warn" }[e.status] || "sys";
+      text = `${ref}${esc(e.title)} → ${esc(e.status.replace("_", " "))}${e.message ? `\n${esc(e.message)}` : ""}`; break;
+    case "log": cls = e.level === "info" ? "" : e.level;
+      mark = { info: "›", warn: "!", error: "✗", question: "?", success: "✓" }[e.level] || "›";
+      text = ref + esc(e.message); break;
+    case "feedback": cls = "user"; mark = "»"; text = `<span class="who">you</span>${esc(e.message)}`; break;
+    case "plan": mark = "≡"; text = esc(e.message); break;
+    case "state": mark = "◆"; text = `state → ${esc(e.state)}${e.message ? ` — ${esc(e.message)}` : ""}`; break;
+    case "added": mark = "+"; text = `${ref}added ${esc(e.title)}`; break;
+    case "removed": mark = "−"; text = `${ref}removed ${esc(e.title)}`; break;
+    case "note": mark = "✎"; text = `${ref}${esc(e.message)}`; break;
+    default: text = esc(e.message);
+  }
+  return `<div class="ev ${cls}"><span class="t">${clock(e.ts)}</span><span class="m">${mark}</span><span class="b">${text}</span></div>`;
+}
+
+$("tabs").addEventListener("click", (e) => {
+  const tab = e.target.closest(".tab"); if (!tab) return;
+  current = tab.dataset.name; localStorage.setItem("awd-tab", current);
+  $("events-scroll").scrollTop = 1e9; render(); $("events-scroll").scrollTop = 1e9;
+});
+$("fb").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("fb-text").value.trim();
+  if (!text || !current || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({ type: "feedback", agent: current, text }));
+  $("fb-text").value = ""; $("fb-text").style.height = "";
+  $("events-scroll").scrollTop = 1e9;
+});
+$("fb-text").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("fb").requestSubmit(); }
+});
+$("fb-text").addEventListener("input", (e) => { e.target.style.height = ""; e.target.style.height = e.target.scrollHeight + "px"; });
+$("remove").addEventListener("click", () => {
+  if (current && ws.readyState === 1) ws.send(JSON.stringify({ type: "delete", agent: current }));
+});
+setInterval(() => { if (current && agents[current]) renderAgent(agents[current]); }, 1000);
+connect();
+</script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+[scan]
+# Copies installed by ast from shared repos: fix them upstream, not here.
+exclude = [".claude/skills/*", ".claude/scripts/*"]
