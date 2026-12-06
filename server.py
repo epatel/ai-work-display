@@ -251,6 +251,8 @@ async def index(request):
 async def instructions(request):
     """AGENT_PROMPT.md with this server's URL, the awd.py path and (?agent=) the name filled in."""
     agent = request.query.get("agent", "").strip()
+    if agent.startswith("<") and agent.endswith(">"):
+        agent = ""  # the placeholder was not replaced: ask the agent to pick a name
     url = f"{request.scheme}://{request.host}"
     awd = f"python3 {shlex.quote(str(ROOT / 'awd.py'))} --url {url} --agent "
     awd += shlex.quote(agent) if agent else "<name>"
@@ -597,9 +599,9 @@ def startup_message(host: str, port: int) -> str:
     url = f"http://{local}:{port}"
     return f"""Agent Work Display on {url}/
 
-To connect an agent, give it this line (replace <my-task>):
+To connect an agent, give it this line (you or the agent replace <my-task>):
 
-  Run curl -s "{url}/instructions?agent=<my-task>" and follow those instructions while you work.
+  Run curl -s "{url}/instructions?agent=<my-task>" and follow those instructions while you work. First replace <my-task> with a short name for the job, such as login-fix: it becomes your tab title on the page.
 
 <my-task> is the agent's name: it becomes the tab title on the page and keeps that
 agent's plan and messages apart from other agents. Use a short name for the job,

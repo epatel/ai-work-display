@@ -30,11 +30,12 @@ The server listens on localhost only, unless you pass another `--host`. It has n
 Tell the agent, for example in a Claude Code session (the **connect agent** button on
 the page copies this line):
 
-> Run curl -s "http://127.0.0.1:8765/instructions?agent=login-fix" and follow those instructions while you work.
+> Run curl -s "http://127.0.0.1:8765/instructions?agent=<my-task>" and follow those instructions while you work. First replace <my-task> with a short name for the job, such as login-fix: it becomes your tab title on the page.
 
 `make run` prints this line with the right port. The `agent` value is the agent's
 name: it becomes the tab title and keeps each agent's plan and messages apart. Give
 agents that run at the same time different names. Reusing a name continues in the same tab.
+If `<my-task>` is left in, the served instructions ask the agent to pick a name itself.
 
 `GET /instructions` serves [`AGENT_PROMPT.md`](AGENT_PROMPT.md) with this server's URL,
 the path to `awd.py` and the agent name (`?agent=`, optional) already filled in. The agent uses
