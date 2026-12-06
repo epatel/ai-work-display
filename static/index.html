@@ -62,7 +62,7 @@
   .opt:hover { background: var(--amber); color: #1a1408; border-color: var(--amber); }
   .q .hint { font-size: 11.5px; color: var(--faint); margin-top: 6px; }
   .task .q { grid-column: 2 / -1; margin-top: 4px; padding: 6px 10px; font-size: 13px; }
-  .answered { font-size: 12px; color: var(--violet); }
+  .answered { font-size: 12px; color: var(--violet); margin-top: 2px; }
   .read { font: 11px var(--mono); color: var(--faint); margin-left: 8px; }
   .read.unread { color: var(--amber); }
 
@@ -109,7 +109,12 @@
   .s-skipped .icon { color: var(--faint); }
   .s-skipped .title { color: var(--faint); text-decoration: line-through; }
   .s-blocked .icon, .s-blocked .title { color: var(--amber); }
-  .spin { display: inline-block; animation: spin 1.2s linear infinite; }
+  /* A ring, not a glyph: it turns about its true centre. syncSpinners() keeps it in
+     phase when a re-render replaces the element. */
+  .spin { display: inline-block; width: 11px; height: 11px; box-sizing: border-box; vertical-align: -1px;
+          border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+          animation: spin 1s linear infinite; will-change: transform; }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; border-right-color: currentColor; opacity: .7; } }
   @keyframes spin { to { transform: rotate(360deg); } }
   .none { color: var(--faint); padding: 12px 8px; }
 
@@ -134,6 +139,20 @@
   textarea:focus { outline: none; border-color: var(--violet); }
   button.send { background: var(--violet); color: #14101c; border: 0; border-radius: 6px; padding: 0 16px; font: 600 13px inherit; cursor: pointer; }
   button.send:disabled { opacity: .4; cursor: default; }
+  #fb-mode { display: flex; gap: 4px; padding: 8px 16px 0; background: var(--panel); border-top: 1px solid var(--line); }
+  #fb-mode + form { border-top: 0; }
+  #fb-mode .mode { background: none; border: 1px solid transparent; border-radius: 5px; color: var(--faint);
+                   font: 11px var(--mono); padding: 3px 8px; cursor: pointer; }
+  #fb-mode .mode:hover { color: var(--dim); }
+  #fb-mode .mode.active { color: var(--text); border-color: var(--line); background: var(--bg); }
+  form.asking textarea:focus { border-color: var(--blue); }
+  form.asking button.send { background: var(--blue); }
+  .askcard { margin-top: 2px; border: 1px solid #5aa9ff55; background: #5aa9ff0b; border-radius: 6px; white-space: normal; }
+  .askcard .ask-q { padding: 6px 10px; border-bottom: 1px solid #5aa9ff2a; white-space: pre-wrap; }
+  .askcard .ask-a { padding: 8px 12px; white-space: pre-wrap; }
+  .askcard .ask-a.thinking { color: var(--dim); }
+  .askcard .ask-a.error { color: var(--red); }
+  .askcard .who { color: var(--blue); }
   .pending-fb { font: 11px var(--mono); color: var(--faint); padding: 0 16px 8px; background: var(--panel); }
   .menu { margin-left: auto; background: none; border: 1px solid var(--line); color: var(--faint); border-radius: 5px; font: 11px var(--mono); padding: 3px 8px; cursor: pointer; }
   .menu:hover { color: var(--text); border-color: var(--dim); }
@@ -142,6 +161,22 @@
   .tab-action:first-of-type { margin-left: auto; }
   .md-h { display: block; font-weight: 600; color: var(--text); margin-top: 6px; }
   .md-h:first-child { margin-top: 0; }
+  .md-h1, .md-h2 { font-size: 1.08em; }
+  .rich ul, .rich ol { margin: 2px 0; padding-left: 20px; white-space: normal; }
+  .rich ul { list-style: disc; } .rich ol { list-style: decimal; } .rich li li { list-style-type: circle; }
+  .rich li > ul, .rich li > ol { margin: 0; }
+  .rich li { white-space: pre-wrap; }
+  .rich li.md-todo { list-style: none; margin-left: -16px; }
+  .rich li.md-todo::before { content: "☐ "; color: var(--faint); }
+  .rich li.md-checked::before { content: "☑ "; color: var(--green); }
+  .rich blockquote { margin: 4px 0; padding: 2px 10px; border-left: 3px solid var(--line); color: var(--dim); }
+  .rich hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
+  .rich a { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+  .rich del { color: var(--faint); }
+  .md-table { overflow-x: auto; margin: 4px 0; white-space: normal; }
+  .md-table table { border-collapse: collapse; font-size: 12.5px; }
+  .md-table th, .md-table td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; vertical-align: top; }
+  .md-table th { background: #ffffff08; font-weight: 600; }
   .retro { margin-top: 6px; border: 1px solid #b18cff66; background: #b18cff0d; border-radius: 6px; white-space: normal; }
   .retro-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid #b18cff33;
                 font: 600 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--violet); }
@@ -203,6 +238,10 @@
     <div class="section-head"><span class="label">Activity</span></div>
     <div class="scroll" id="events-scroll"><div id="events"></div></div>
     <div class="pending-fb" id="pending-fb"></div>
+    <div id="fb-mode" role="tablist" hidden>
+      <button type="button" class="mode active" data-mode="agent" title="The agent reads it and can act on it">Message the agent</button>
+      <button type="button" class="mode" data-mode="ask" title="Claude answers from what this page shows; the agent is not interrupted">Ask Claude about the progress</button>
+    </div>
     <form id="fb">
       <textarea id="fb-text" rows="1" placeholder="Message the agent… (Shift+Enter: newline)"></textarea>
       <button class="send" type="submit">Send</button>
@@ -235,7 +274,7 @@ function connect() {
   ws.onclose = () => { setConn(false); setTimeout(connect, retry = Math.min(retry * 2, 8000)); };
   ws.onmessage = (e) => {
     const msg = JSON.parse(e.data);
-    if (msg.type === "snapshot") { agents = msg.agents; stickToBottom = true; }
+    if (msg.type === "snapshot") { agents = msg.agents; stickToBottom = true; $("fb-mode").hidden = !msg.features?.ask; if (!msg.features?.ask) setMode("agent"); }
     else if (msg.type === "agent") agents[msg.agent.name] = msg.agent;
     else if (msg.type === "removed") delete agents[msg.name];
     else if (msg.type === "error") console.warn(msg.error);
@@ -262,6 +301,12 @@ function render() {
   document.title = (attention ? "● " : "") + "Agent Work Display";
   setFavicon(attention);
   if (has) renderAgent(agents[current]);
+  syncSpinners();
+}
+// A rebuild replaces the spinner elements. Starting every spin animation at time 0 of
+// the page's animation clock puts a new spinner at the angle the old one had.
+function syncSpinners() {
+  document.querySelectorAll(".spin").forEach((el) => el.getAnimations().forEach((a) => (a.startTime = 0)));
 }
 
 // The favicon gets an amber dot while any agent waits for you, so a background tab shows it.
@@ -276,16 +321,113 @@ function setFavicon(attention) {
   $("favicon").href = "data:image/svg+xml," + encodeURIComponent(svg);
 }
 
-// ---- rich text: ``` code blocks, ```mermaid diagrams, `inline code`, **bold**
+// ---- rich text: markdown (see blocks/inline), ``` code blocks and ```mermaid diagrams
 // Served by this server (no CDN). `make setup` downloads it; the version is pinned in the Makefile.
 // If it is missing, diagrams show as their source.
 const MERMAID_URL = "/static/vendor/mermaid.min.js";
 const diagramCache = new Map();   // source -> rendered SVG (or error HTML)
 let mermaidLib = null, diagramSeq = 0;
 
+// Inline markdown. Escape first, then add tags, so text can never become markup.
+// Code spans and links are set aside as tokens so later rules do not touch them.
+const SAFE_URL = /^(https?:\/\/|mailto:|\/(?!\/))/i;
+const link = (href, label) => SAFE_URL.test(href)
+  ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
 function inline(text) {
-  return esc(text).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/^#{1,4} +(.+)$\n?/gm, '<span class="md-h">$1</span>');
+  const tokens = [];
+  const keep = (html) => `\u0000${tokens.push(html) - 1}\u0000`;
+  return esc(text)
+    .replace(/`([^`\n]+)`/g, (_, c) => keep(`<code>${c}</code>`))
+    .replace(/\[([^\]\n]+)\]\(([^()\s]+)\)/g, (_, label, href) => keep(link(href, label)))
+    .replace(/(^|[\s(])(https?:\/\/[^\s<]*[^\s<.,;:!?)\]'&])/g, (_, pre, url) => pre + keep(link(url, url)))
+    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^\w*])\*([^*\n]+)\*(?![\w*])/g, "$1<em>$2</em>")
+    .replace(/(^|[^\w])_([^_\n]+)_(?!\w)/g, "$1<em>$2</em>")
+    .replace(/~~([^~\n]+)~~/g, "<del>$1</del>")
+    .replace(/\u0000(\d+)\u0000/g, (_, i) => tokens[i]);
+}
+
+// Block markdown: headings, lists (nested, numbered, [ ] / [x]), tables, quotes, rules.
+// Paragraphs stay plain inline text (the containers keep line breaks), so a short
+// message renders exactly as before and can follow a "#3 " task reference.
+const MD = {
+  heading: /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/,
+  rule: /^ {0,3}([-*_])(?: *\1){2,} *$/,
+  quote: /^ {0,3}> ?/,
+  item: /^( *)([-*+]|\d{1,9}[.)]) +/,
+  tableSep: /^ *\|? *:?-+:? *(\| *:?-+:? *)*\|? *$/,
+};
+const indentOf = (line) => line.match(/^ */)[0].length;
+const blank = (line) => !line.trim();
+
+function blocks(src) {
+  const lines = src.split("\n"), out = [];
+  let para = [];
+  const flush = () => { if (para.length) out.push({ p: inline(para.join("\n")) }); para = []; };
+  const push = (html) => { flush(); out.push({ b: html }); };
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i];
+    let m;
+    if (blank(line)) { flush(); i++; }
+    else if ((m = MD.heading.exec(line))) { push(`<div class="md-h md-h${m[1].length}">${inline(m[2])}</div>`); i++; }
+    else if (MD.rule.test(line) && !para.length) { push("<hr>"); i++; }
+    else if (MD.quote.test(line)) {
+      const inner = [];
+      while (i < lines.length && MD.quote.test(lines[i])) inner.push(lines[i++].replace(MD.quote, ""));
+      push(`<blockquote>${blocks(inner.join("\n"))}</blockquote>`);
+    }
+    else if (line.includes("|") && MD.tableSep.test(lines[i + 1] ?? "") && lines[i + 1].includes("-")) {
+      const t = table(lines, i); push(t.html); i = t.next;
+    }
+    else if (MD.item.test(line)) { const l = list(lines, i); push(l.html); i = l.next; }
+    else { para.push(line); i++; }
+  }
+  flush();
+  // two paragraphs in a row were split by a blank line: keep it; blocks bring their own margins
+  return out.map((x, k) => x.b ?? ((k && out[k - 1].p !== undefined) ? "\n\n" : "") + x.p).join("");
+}
+
+function cells(line) {
+  return line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+}
+function table(lines, i) {
+  const head = cells(lines[i]);
+  const align = cells(lines[i + 1]).map((c) =>
+    c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : c.startsWith(":") ? "left" : "");
+  const cell = (tag, c, k) => `<${tag}${align[k] ? ` style="text-align:${align[k]}"` : ""}>${inline(c)}</${tag}>`;
+  const rows = [];
+  for (i += 2; i < lines.length && !blank(lines[i]) && lines[i].includes("|"); i++) rows.push(cells(lines[i]));
+  const body = rows.map((r) => `<tr>${head.map((_, k) => cell("td", r[k] ?? "", k)).join("")}</tr>`).join("");
+  return { next: i, html: `<div class="md-table"><table><thead><tr>${head.map((c, k) => cell("th", c, k)).join("")}</tr></thead><tbody>${body}</tbody></table></div>` };
+}
+function list(lines, i) {
+  const first = MD.item.exec(lines[i]);
+  const indent = first[1].length, ordered = /\d/.test(first[2]);
+  const items = [];
+  while (i < lines.length) {
+    const line = lines[i], m = MD.item.exec(line);
+    if (m && m[1].length === indent && /\d/.test(m[2]) === ordered) {
+      items.push({ pad: m[0].length, lines: [line.slice(m[0].length)] }); i++;
+    } else if (!blank(line) && indentOf(line) > indent) {
+      const it = items.at(-1); it.lines.push(line.slice(Math.min(indentOf(line), it.pad))); i++;
+    } else if (blank(line)) {
+      let j = i; while (j < lines.length && blank(lines[j])) j++;
+      const next = lines[j];
+      const nm = next !== undefined && MD.item.exec(next);
+      if (next === undefined || !(indentOf(next) > indent || (nm && nm[1].length === indent))) break;
+      i = j;
+    } else break;
+  }
+  const tag = ordered ? "ol" : "ul";
+  const start = ordered && parseInt(first[2], 10) !== 1 ? ` start="${parseInt(first[2], 10)}"` : "";
+  const li = (it) => {
+    let body = it.lines.join("\n"), cls = "";
+    const box = /^\[([ xX])\] +/.exec(body);
+    if (box) { cls = box[1] === " " ? ' class="md-todo"' : ' class="md-todo md-checked"'; body = body.slice(box[0].length); }
+    return `<li${cls}>${blocks(body)}</li>`;
+  };
+  return { next: i, html: `<${tag}${start}>${items.map(li).join("")}</${tag}>` };
 }
 function rich(text) {
   // split() with two capture groups gives [text, lang, code, text, lang, code, ..., text]
@@ -295,7 +437,7 @@ function rich(text) {
       // drop the line breaks that only separate text from a block
       if (i > 0) part = part.replace(/^\n/, "");
       if (i < parts.length - 1) part = part.replace(/\n$/, "");
-      return inline(part);
+      return blocks(part);
     }
     if (i % 3 === 1) return "";
     if (parts[i - 1] !== "mermaid") return `<pre><code>${esc(part)}</code></pre>`;
@@ -379,7 +521,7 @@ function renderAgent(a) {
   $("question").hidden = !banner.length && !legacy;
   $("question").innerHTML = legacy ? `<div class="q">Agent is waiting: ${esc(a.message)}</div>`
     : banner.map((q) => questionBox(q, true)).join("");
-  $("fb-text").placeholder = open.length === 1 ? `Answer: ${open[0].text}` : "Message the agent… (Shift+Enter: newline)";
+  $("fb-text").placeholder = mode === "ask" ? PLACEHOLDER.ask : open.length === 1 ? `Answer: ${open[0].text}` : PLACEHOLDER.agent;
 
   const l = leaves(a.tasks), n = l.length || 1;
   const counts = {}; for (const t of l) counts[t.status] = (counts[t.status] || 0) + 1;
@@ -398,7 +540,8 @@ function renderAgent(a) {
   const ctx = { questions: Object.fromEntries((a.questions || []).map((q) => [q.id, q])),
                 feedback: Object.fromEntries(a.feedback.map((f) => [f.id, f])),
                 files: Object.fromEntries((a.attachments || []).map((f) => [f.id, f])),
-                retros: Object.fromEntries((a.retros || []).map((r) => [r.id, r])) };
+                retros: Object.fromEntries((a.retros || []).map((r) => [r.id, r])),
+                asks: Object.fromEntries((a.asks || []).map((k) => [k.id, k])) };
   $("events").innerHTML = a.events.map((e) => eventRow(e, ctx)).join("");
   if (atBottom) sc.scrollTop = sc.scrollHeight;
   Promise.all([renderDiagrams(), loadTextPreviews()]).then(() => { if (atBottom) sc.scrollTop = sc.scrollHeight; });
@@ -410,7 +553,7 @@ function renderAgent(a) {
 
 function questionBox(q, waiting) {
   const opts = q.options.map((o) => `<button class="opt" data-qid="${esc(q.id)}" data-text="${esc(o)}">${esc(o)}</button>`).join("");
-  return `<div class="q"><div class="q-text">${waiting ? "Agent asks: " : ""}${esc(q.text)}</div>
+  return `<div class="q"><div class="q-text rich">${waiting ? "Agent asks: " : ""}${rich(q.text)}</div>
     ${opts ? `<div class="opts">${opts}</div>` : ""}
     <div class="hint">${opts ? "Click an answer, or type your own below." : "Type your answer below."}</div></div>`;
 }
@@ -433,7 +576,7 @@ function taskList(tasks, byTask, files) {
   return tasks.map((t) => {
     const time = taskTime(t);
     const live = t.status === "in_progress" && t.started ? ` data-started="${t.started}"` : "";
-    const icon = t.status === "in_progress" ? `<span class="spin">${ICON.in_progress}</span>` : ICON[t.status];
+    const icon = t.status === "in_progress" ? `<span class="spin"></span>` : ICON[t.status];
     return `<li><div class="task s-${t.status}">
       <span class="icon">${icon}</span>
       <span class="title"><span class="id">${esc(t.id)}</span>${esc(t.title)}</span>
@@ -450,13 +593,13 @@ function eventRow(e, ctx) {
   let cls = "sys", mark = "·", text;
   switch (e.kind) {
     case "task": mark = ICON[e.status] || "·"; cls = { done: "success", failed: "error", blocked: "warn" }[e.status] || "sys";
-      text = `${ref}${esc(e.title)} → ${esc(e.status.replace("_", " "))}${e.message ? `\n${rich(e.message)}` : ""}`; break;
+      text = `${ref}${esc(e.title)} → ${esc(e.status.replace("_", " "))}${e.message ? `<div>${rich(e.message)}</div>` : ""}`; break;
     case "log": cls = e.level === "info" ? "" : e.level;
       mark = { info: "›", warn: "!", error: "✗", question: "?", success: "✓" }[e.level] || "›";
       text = ref + rich(e.message);
       if (e.qid && ctx.questions[e.qid]) {
         const q = ctx.questions[e.qid];
-        text += q.answered ? `\n<span class="answered">→ ${esc(q.answer)}</span>`
+        text += q.answered ? `<div class="answered">→ ${rich(q.answer)}</div>`
           : q.options.length ? `<div class="opts">${q.options.map((o) => `<button class="opt" data-qid="${esc(q.id)}" data-text="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : "";
       }
       break;
@@ -465,10 +608,10 @@ function eventRow(e, ctx) {
       const f = ctx.feedback[e.fid];
       const read = !f ? "" : f.delivered ? `<span class="read">read ${clock(f.delivered)}</span>`
         : `<span class="read unread">not read yet</span>`;
-      text = `<span class="who">you</span>${esc(e.message)}${read}`; break;
+      text = `<span class="who">you</span>${rich(e.message)}${read}`; break;
     }
     case "plan": mark = "≡"; text = esc(e.message); break;
-    case "state": mark = "◆"; text = `state → ${esc(e.state)}${e.message ? ` — ${esc(e.message)}` : ""}`; break;
+    case "state": mark = "◆"; text = `state → ${esc(e.state)}${e.message ? ` — ${inline(e.message)}` : ""}`; break;
     case "added": mark = "+"; text = `${ref}added ${esc(e.title)}`; break;
     case "removed": mark = "−"; text = `${ref}removed ${esc(e.title)}`; break;
     case "attachment": {
@@ -480,7 +623,15 @@ function eventRow(e, ctx) {
       cls = "user"; mark = "◇";
       const r = ctx.retros[e.rid];
       text = r ? `<div class="retro"><div class="retro-head">Retrospective<button class="menu copy-retro" data-rid="${esc(r.id)}">copy</button></div>
-        <div class="retro-body">${rich(r.text)}</div></div>` : "(retrospective missing)"; break;
+        <div class="retro-body rich">${rich(r.text)}</div></div>` : "(retrospective missing)"; break;
+    }
+    case "ask": {
+      cls = "asked"; mark = "?";
+      const k = ctx.asks[e.kid];
+      if (!k) { text = "(question removed)"; break; }
+      const a = k.status === "thinking" ? `<div class="ask-a thinking"><span class="spin"></span> Claude is reading the plan and activity…</div>`
+        : `<div class="ask-a rich ${k.status === "error" ? "error" : ""}">${k.status === "error" ? "No answer: " + esc(k.answer) : rich(k.answer)}</div>`;
+      text = `<div class="askcard"><div class="ask-q rich"><span class="who">you → Claude</span>${rich(k.question)}</div>${a}</div>`; break;
     }
     case "note": mark = "✎"; text = `${ref}${rich(e.message)}`; break;
     default: text = esc(e.message);
@@ -493,11 +644,35 @@ $("tabs").addEventListener("click", (e) => {
   current = tab.dataset.name; localStorage.setItem("awd-tab", current);
   $("events-scroll").scrollTop = 1e9; render(); $("events-scroll").scrollTop = 1e9;
 });
-$("fb").addEventListener("submit", (e) => {
+// The message box either messages the agent, or asks Claude about the agent's progress
+// (answered on the server from this page's data; the agent is not interrupted).
+var mode = "agent";  // var: render() can run before this line on the first snapshot
+var PLACEHOLDER = { agent: "Message the agent… (Shift+Enter: newline)",
+                      ask: "Ask about the progress: what is left, what took longest…" };
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll("#fb-mode .mode").forEach((b) => b.classList.toggle("active", b.dataset.mode === m));
+  $("fb").classList.toggle("asking", m === "ask");
+  $("fb-text").placeholder = PLACEHOLDER[m];
+  $("fb").querySelector("button.send").textContent = m === "ask" ? "Ask" : "Send";
+}
+$("fb-mode").addEventListener("click", (e) => {
+  const b = e.target.closest(".mode"); if (b) { setMode(b.dataset.mode); $("fb-text").focus(); }
+});
+async function askClaude(question) {
+  const res = await fetch(`/api/agents/${encodeURIComponent(current)}/asks`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+}
+$("fb").addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = $("fb-text").value.trim();
   if (!text || !current || ws.readyState !== 1) return;
-  ws.send(JSON.stringify({ type: "feedback", agent: current, text }));
+  if (mode === "ask") {
+    try { await askClaude(text); } catch (err) { $("fb-text").placeholder = `Could not ask: ${err.message}`; return; }
+  } else {
+    ws.send(JSON.stringify({ type: "feedback", agent: current, text }));
+  }
   $("fb-text").value = ""; $("fb-text").style.height = "";
   $("events-scroll").scrollTop = 1e9;
 });
@@ -534,6 +709,7 @@ const RETRO_REQUEST = "Please look back on this work and write a short retrospec
   "how did the task list go, what went well, what was hard or slow, and do you have feedback on any part of it " +
   "(the instructions, the tools, awd, the code, or how I asked)?";
 $("ask-retro").addEventListener("click", () => {
+  setMode("agent");  // the retrospective is the agent's to write
   const box = $("fb-text");
   box.value = RETRO_REQUEST; box.focus();
   box.style.height = ""; box.style.height = box.scrollHeight + "px";

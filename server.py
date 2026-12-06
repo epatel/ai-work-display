@@ -25,6 +25,8 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
+import ask
+
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 DEFAULT_STATE = ROOT / "data" / "state.json"
@@ -87,7 +89,14 @@ def migrate_4_to_5(data: dict) -> dict:
     return data
 
 
-MIGRATIONS = [migrate_0_to_1, migrate_1_to_2, migrate_2_to_3, migrate_3_to_4, migrate_4_to_5]
+def migrate_5_to_6(data: dict) -> dict:
+    """Version 6 adds asks: the person's questions about an agent, answered by Claude."""
+    for agent in data.get("agents", {}).values():
+        agent.setdefault("asks", [])
+    return data
+
+
+MIGRATIONS = [migrate_0_to_1, migrate_1_to_2, migrate_2_to_3, migrate_3_to_4, migrate_4_to_5, migrate_5_to_6]
 STATE_VERSION = len(MIGRATIONS)
 
 
@@ -133,6 +142,10 @@ class Store:
             return
         data = migrate(json.loads(self.path.read_text()))
         self.agents = data.get("agents", {})
+        for agent in self.agents.values():  # answers cut off by a restart
+            for item in agent.get("asks", []):
+                if item["status"] == "thinking":
+                    item.update(status="error", answer="the server restarted before Claude answered")
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -158,6 +171,7 @@ class Store:
                 "questions": [],
                 "attachments": [],
                 "retros": [],
+                "asks": [],
                 "session": None,
                 "seen": now(),
                 "created": now(),
@@ -245,10 +259,14 @@ def find_task(agent: dict, tid: str) -> dict:
 
 
 def merge_timestamps(old: list[dict], new: list[dict]) -> None:
-    """Keep started/finished times of tasks that survive a plan replacement."""
-    previous = {t["id"]: t for t in iter_tasks(old)}
+    """Keep started/finished times of tasks that survive a plan replacement.
+
+    A task survives when both its id and its title are unchanged: a new plan that
+    reuses ids 1, 2, 3 for different work starts those tasks fresh.
+    """
+    previous = {(t["id"], t["title"]): t for t in iter_tasks(old)}
     for t in iter_tasks(new):
-        p = previous.get(t["id"], {})
+        p = previous.get((t["id"], t["title"]), {})
         t.update({k: p[k] for k in ("started", "finished") if k in p})
 
 
@@ -540,6 +558,39 @@ async def post_retro(request):
     return ok(agent, id=rid)
 
 
+@routes.post("/api/agents/{name}/asks")
+async def post_ask(request):
+    """The person asks Claude about this agent's work: {"question": "..."}. Answers arrive over /ws."""
+    if not ask.AVAILABLE:
+        raise web.HTTPNotImplemented(text=json.dumps({"error": "asking needs the Claude Agent SDK: run make ask-setup"}),
+                                     content_type="application/json")
+    store = request.app["store"]
+    question = str((await body(request)).get("question", "")).strip()
+    if not question:
+        raise BadRequest("question is required")
+    agent = store.agent(request.match_info["name"], create=False)
+    item = {"id": uuid.uuid4().hex[:8], "ts": now(), "question": question, "answer": None, "status": "thinking"}
+    agent["asks"].append(item)
+    store.event(agent, "ask", "", kid=item["id"])
+    await store.changed(agent)
+    task = asyncio.create_task(answer_ask(request.app, agent["name"], item))
+    request.app["ask_tasks"].add(task)
+    task.add_done_callback(request.app["ask_tasks"].discard)
+    return web.json_response({"ok": True, "id": item["id"]})
+
+
+async def answer_ask(app: web.Application, name: str, item: dict) -> None:
+    store = app["store"]
+    async with app["ask_slots"]:
+        try:
+            item.update(answer=await ask.answer(item["question"], store.agents.get(name, {})), status="done")
+        except ask.AskError as e:
+            item.update(answer=str(e), status="error")
+    agent = store.agents.get(name)
+    if agent is not None and item in agent["asks"]:  # the tab may have been removed meanwhile
+        await store.changed(agent)
+
+
 @routes.post("/api/agents/{name}/attachments")
 async def post_attachment(request):
     """Attach a file: {"name": "icon.svg", "data": "<base64>", "caption": "...", "task": "..."}"""
@@ -702,7 +753,7 @@ async def websocket(request):
     ws = web.WebSocketResponse(heartbeat=30)
     await ws.prepare(request)
     store.clients.add(ws)
-    await ws.send_json({"type": "snapshot", "agents": store.agents})
+    await ws.send_json({"type": "snapshot", "agents": store.agents, "features": {"ask": ask.AVAILABLE}})
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
@@ -783,6 +834,8 @@ def make_app(state_path: Path) -> web.Application:
     app = web.Application(client_max_size=MAX_ATTACHMENT * 2,  # base64 is ~4/3 the size
                           middlewares=[session_guard])
     app["store"] = Store(state_path)
+    app["ask_tasks"] = set()
+    app["ask_slots"] = asyncio.Semaphore(2)  # Claude Code processes at once
     app.add_routes(routes)
     app.router.add_static("/static", STATIC)
 
@@ -794,6 +847,8 @@ def make_app(state_path: Path) -> web.Application:
             signal.set()
         for ws in list(store.clients):
             await ws.close()
+        for task in list(app["ask_tasks"]):
+            task.cancel()
 
     app.on_shutdown.append(close_clients)
     return app
@@ -821,6 +876,8 @@ def main() -> None:
     parser.add_argument("--state", type=Path, default=DEFAULT_STATE, help="JSON file for persisted state")
     args = parser.parse_args()
     print(startup_message(args.host, args.port), flush=True)
+    print("Asking Claude about an agent's work: " + ("on (Claude Agent SDK found)" if ask.AVAILABLE
+          else "off (run make ask-setup to turn it on)") + "\n", flush=True)
     web.run_app(make_app(args.state), host=args.host, port=args.port, print=None, shutdown_timeout=5)
 
 

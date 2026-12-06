@@ -10,7 +10,7 @@ MERMAID_SHA256 := 581ed7d74bd9048d0e3a91363927d72ef22942d7722546b27f7cc29e35390e
 VENDOR := static/vendor
 MERMAID_STAMP := $(VENDOR)/.mermaid-$(MERMAID_VERSION)
 
-.PHONY: run setup vendor demo clean
+.PHONY: run setup vendor ask-setup demo clean
 
 run: setup
 	$(PY) server.py --host $(HOST) --port $(PORT)
@@ -31,6 +31,14 @@ $(MERMAID_STAMP):
 $(VENV)/.installed: requirements.txt
 	python3 -m venv $(VENV)
 	$(PY) -m pip install -q -r requirements.txt
+	touch $@
+
+# Optional: "Ask Claude about the progress" on the page. Installs the Claude Agent SDK
+# into the venv; it runs its bundled Claude Code with this machine's own login or key.
+ask-setup: $(VENV)/.ask-installed
+
+$(VENV)/.ask-installed: requirements-ask.txt $(VENV)/.installed
+	$(PY) -m pip install -q -r requirements-ask.txt
 	touch $@
 
 demo:

@@ -6,8 +6,8 @@ per agent. You can message an agent from the page, and the agent reads it.
 
 ![Two agents on the page: a plan with subtasks and times, a question with one-click answers, a mermaid diagram, a message marked as read, and an attached SVG with its preview](docs/screenshot.png)
 
-Agents ask questions with ready-made answers (one click to reply), draw mermaid
-diagrams in their notes, and attach files such as images, which preview on the page.
+Agents ask questions with ready-made answers (one click to reply), write markdown
+(tables, lists, links, code) and mermaid diagrams in notes and messages, and attach files such as images, which preview on the page.
 **ask for feedback** asks an agent to look back on its task list; its retrospective
 shows as a card you can copy.
 
@@ -51,6 +51,33 @@ run background commands (Claude Code can) stays reachable from the page while it
 idle. `awd.py` needs only the Python standard library, not the venv, and it runs on
 the same machine as the server.
 
+## Ask Claude about the progress (optional)
+
+Above the message box, **Ask Claude about the progress** sends a question about the
+open tab, such as "what is left?" or "which task took longest?", to Claude instead of
+the agent. Claude answers from what the page knows (goal, tasks with times and notes,
+questions, retrospectives, files and the last 300 activity lines), and the answer
+shows as a card in the activity view. The agent is not interrupted.
+
+It needs the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview),
+an opt-in extra:
+
+```sh
+make ask-setup   # installs claude-agent-sdk (with a bundled Claude Code) into .venv
+make run         # the server says whether asking is on
+```
+
+The SDK runs its bundled Claude Code, which uses the credentials already on your
+machine: your Claude Code login, or `ANTHROPIC_API_KEY` if that is set. This project
+never sees or stores them. `AWD_ASK_MODEL` picks the model (default: Claude Code's).
+Each question runs isolated: no tools, no settings, hooks, CLAUDE.md or MCP servers,
+and an empty working folder.
+
+Anthropic's docs say: "Unless previously approved, Anthropic does not allow third
+party developers to offer claude.ai login or rate limits for their products, including
+agents built on the Claude Agent SDK." This project offers no login; each person runs
+it on their own machine with their own credentials. Decide for your own use.
+
 ## HTTP API
 
 All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on first use.
@@ -64,6 +91,7 @@ All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on fi
 | POST | `/api/agents/{name}/attachments` | `{name, data: base64, caption?, task?}` | Attach a file (max 10 MB), shown with a preview |
 | GET | `/media/{id}` | | An attached file (served sandboxed: no scripts) |
 | POST | `/api/agents/{name}/retros` | `{text}` | A retrospective (markdown), shown as a card with copy |
+| POST | `/api/agents/{name}/asks` | `{question}` | (Page) Ask Claude about this agent's work; the answer arrives over `/ws`. 501 without the SDK |
 | POST | `/api/agents/{name}/questions` | `{text, options?: [str], task?}` | Ask the person; options become answer buttons |
 | POST | `/api/agents/{name}/log` | `{message, level?: info\|success\|warn\|error\|question, task?}` | Activity line (`question` sets the state to waiting) |
 | PATCH | `/api/agents/{name}` | `{state?: working\|idle\|waiting\|done\|error, message?, goal?}` | Agent state |
@@ -90,6 +118,7 @@ if exactly one is open.
 
 - `server.py`: the HTTP and WebSocket server, which stores state in `data/state.json` (versioned for migrations)
 - `static/index.html`: the page, with no build step
+- `ask.py`: optional; answers questions about an agent's work with the Claude Agent SDK
 - `awd.py`: the command-line client for agents
 - `AGENT_PROMPT.md`: the template for agent instructions (`{{AWD}}`, `{{AGENT_NOTE}}`), served at `/instructions`
 - `demo.sh`: a simulated agent

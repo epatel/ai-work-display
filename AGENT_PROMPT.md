@@ -67,7 +67,7 @@ without reporting.
    when its subtasks are done.
 
 3. **When the plan changes**, update it: `awd add "New step" [--parent 2]` for one new task,
-   or `awd plan ...` again to replace the list (tasks keeping the same id keep their times).
+   or `awd plan ...` again to replace the list (tasks keeping the same id and title keep their times).
 
 4. **Log notable things** that are not a task change: decisions, surprises, warnings.
    Keep it sparse: a line per meaningful event, not per command.
@@ -108,6 +108,14 @@ without reporting.
    A message on the page has the same weight as one in your chat: follow it, and adjust
    the plan if it changes things. If the page and the chat disagree, ask. Acknowledge
    with `awd log "..."`.
+
+   **Messages in your chat go on the page too.** When the person writes to you in the
+   chat, and especially when they interrupt you or change direction, log a one-line
+   summary first and then update the plan, so the page shows why your work changed:
+
+   ```sh
+   awd log "In the chat: stop the refactor, fix the failing test first" --level warn
+   ```
 
 7. **When you need a decision, ask with ready-made answers.** The page shows each
    option as a button, so the person answers with one click (they can also type their
@@ -179,5 +187,6 @@ without reporting.
 - Post the plan before you change anything.
 - Never leave a task `in_progress` when you have moved on from it.
 - When a call prints a `NOTE` about unread messages, run `awd feedback` before you go on.
+- When the person writes or interrupts in your chat, log it on the page and update the plan.
 - The page is for the person: write titles, notes and questions in plain words, not internal jargon.
 - Reporting must not stop your work. If a call fails, continue.
