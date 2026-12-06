@@ -32,22 +32,22 @@ The server listens on localhost only, unless you pass another `--host`. It has n
 
 ## Hook up an agent
 
-Tell the agent, for example in a Claude Code session (the **connect agent** button on
-the page copies this line):
+Give the agent this line (`make run` prints it, and **connect agent** on the page
+copies it):
 
-> Run curl -s "http://127.0.0.1:8765/instructions?agent=<my-task>" and follow those instructions while you work. First replace <my-task> with a short name for the job, such as login-fix: it becomes your tab title on the page.
+> Run curl -s "http://127.0.0.1:8765/instructions" and follow those instructions while you work.
 
-`make run` prints this line with the right port. The `agent` value is the agent's
-name: it becomes the tab title and keeps each agent's plan and messages apart. Give
-agents that run at the same time different names. Reusing a name continues in the same tab.
-If `<my-task>` is left in, the served instructions ask the agent to pick a name itself.
+`GET /instructions` serves [`AGENT_PROMPT.md`](AGENT_PROMPT.md) filled in for this
+server: the `awd.py` command with the server URL and a new **session token**. The
+agent picks a short name for its tab. A name belongs to the session that uses it: the
+server refuses it to another session (409) until the first one is done, stopped with
+an error, or silent for 30 minutes. So every agent gets its own tab, even when you
+give the same line to several agents. (`?agent=NAME` still works to set the name.)
 
-`GET /instructions` serves [`AGENT_PROMPT.md`](AGENT_PROMPT.md) with this server's URL,
-the path to `awd.py` and the agent name (`?agent=`, optional) already filled in. The agent uses
-`awd.py`. `awd.py watch` blocks until you send a message and then exits, so an agent
-that can run background commands (Claude Code can) stays reachable from the page while
-it is idle. `awd.py` needs only the Python standard library, not the venv, and it runs on the
-same machine as the server.
+`awd.py watch` blocks until you send a message and then exits, so an agent that can
+run background commands (Claude Code can) stays reachable from the page while it is
+idle. `awd.py` needs only the Python standard library, not the venv, and it runs on
+the same machine as the server.
 
 ## HTTP API
 
@@ -68,12 +68,13 @@ All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on fi
 | POST | `/api/agents/{name}/feedback` | `{text, reply_to?}` | Send a message to the agent (`reply_to`: question id) |
 | GET | `/api/agents`, `/api/agents/{name}` | | Current state |
 | DELETE | `/api/agents/{name}` | | Remove the tab |
-| GET | `/instructions` | `?agent=NAME` | Agent instructions (markdown), filled in for this server |
+| GET | `/instructions` | `?agent=NAME` (optional) | Agent instructions (markdown) with the awd command and a new session token |
 | GET | `/ws` | | WebSocket: `snapshot`, `agent`, `removed` messages |
 
 Task statuses: `pending`, `in_progress`, `done`, `failed`, `skipped`, `blocked`.
 
-Agent calls answer `{"ok": true, "unread": N, ...}`, so `awd` can tell the agent about
+Agent calls may send `X-AWD-Session: TOKEN`; a call for a name that another live
+session owns gets `409`. Agent calls answer `{"ok": true, "unread": N, ...}`, so `awd` can tell the agent about
 unread messages on every call. Feedback messages come back as `{id, ts, text, re?}`,
 where `re` is the question they answer. Notes, log lines and captions render ```` ``` ````
 code blocks, `` `code` ``, `**bold**` and ```` ```mermaid ```` diagrams (`make setup`, which

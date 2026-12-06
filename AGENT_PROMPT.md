@@ -15,6 +15,10 @@ Below, `awd` stands for this command (standard library only, no install):
 Write it out in full on every call: do not rely on aliases or env vars surviving
 between your shell commands.
 {{AGENT_NOTE}}
+The `--session` value is yours alone: it keeps your tab apart from other agents. If
+`awd` says your name is used by another agent, pick a different name and use that
+from then on. Never reuse the command from another agent's instructions.
+
 If `awd` says it cannot reach the server, tell the person once and continue your work
 without reporting.
 

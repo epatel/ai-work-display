@@ -42,6 +42,7 @@ import urllib.request
 
 
 SERVER = os.environ.get("AWD_URL", "http://127.0.0.1:8765")
+SESSION = os.environ.get("AWD_SESSION", "")
 
 
 class AwdError(Exception):
@@ -55,14 +56,20 @@ class AwdError(Exception):
 def call(method: str, path: str, data: dict | None = None, timeout: float = 30) -> dict:
     url = SERVER.rstrip("/") + path
     payload = json.dumps(data).encode() if data is not None else None
-    req = urllib.request.Request(url, data=payload, method=method,
-                                 headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if SESSION:
+        headers["X-AWD-Session"] = SESSION
+    req = urllib.request.Request(url, data=payload, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read() or b"{}")
     except urllib.error.HTTPError as e:
         detail = e.read().decode(errors="replace")
-        raise AwdError(f"awd: {method} {path} -> {e.code}: {detail}")
+        try:
+            detail = json.loads(detail)["error"]
+        except (ValueError, KeyError, TypeError):
+            pass
+        raise AwdError(f"awd: {detail}" if e.code == 409 else f"awd: {method} {path} -> {e.code}: {detail}")
     except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
         raise AwdError(f"awd: cannot reach {url}: {getattr(e, 'reason', e)} (is the server running?)", unreachable=True)
 
@@ -205,6 +212,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="awd", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--agent", default=os.environ.get("AWD_AGENT"), help="agent name (default $AWD_AGENT)")
     p.add_argument("--url", default=SERVER, help="server URL (default $AWD_URL or http://127.0.0.1:8765)")
+    p.add_argument("--session", default=SESSION, help="agent session token from the served instructions (default $AWD_SESSION)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("plan", help="replace the task list")
@@ -274,8 +282,8 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     if not a.agent:
         p.error("set AWD_AGENT or pass --agent NAME")
-    global SERVER
-    SERVER = a.url
+    global SERVER, SESSION
+    SERVER, SESSION = a.url, a.session
     base = "/api/agents/" + urllib.parse.quote(a.agent, safe="")
     try:
         return a.func(a, base) or 0

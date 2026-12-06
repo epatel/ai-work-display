@@ -136,7 +136,19 @@
   button.send:disabled { opacity: .4; cursor: default; }
   .pending-fb { font: 11px var(--mono); color: var(--faint); padding: 0 16px 8px; background: var(--panel); }
   .menu { margin-left: auto; background: none; border: 1px solid var(--line); color: var(--faint); border-radius: 5px; font: 11px var(--mono); padding: 3px 8px; cursor: pointer; }
-  .menu:hover { color: var(--red); border-color: var(--red); }
+  .menu:hover { color: var(--text); border-color: var(--dim); }
+  #remove:hover { color: var(--red); border-color: var(--red); }
+  .tab-action + .tab-action { margin-left: 6px; }
+  .tab-action:first-of-type { margin-left: auto; }
+  #connect-panel { position: fixed; top: 52px; right: 12px; z-index: 20; width: min(520px, calc(100vw - 24px));
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px;
+    box-shadow: 0 12px 32px #0008; font-size: 13px; }
+  #connect-panel p { margin: 6px 0; color: var(--dim); }
+  #connect-panel code { font: 12px/1.5 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+    padding: 8px 10px; display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); margin: 6px 0; }
+  #connect-panel p code { display: inline; padding: 1px 5px; margin: 0; border: 0; }
+  #connect-panel .hint { font-size: 12px; color: var(--faint); }
+  #connect-panel .row { display: flex; justify-content: flex-end; }
 
   @media (max-width: 800px) {
     main { grid-template-columns: 1fr; grid-auto-rows: minmax(300px, auto); overflow-y: auto; }
@@ -148,23 +160,30 @@
 <header>
   <h1>Agent&nbsp;Work</h1>
   <nav id="tabs"></nav>
-  <button class="menu copy-connect" title="Copy a prompt that connects an agent to this page">connect agent</button>
+  <button class="menu" id="connect-btn" title="Show the prompt that connects an agent to this page" aria-expanded="false">connect agent</button>
   <div id="conn"><span class="dot"></span><span>connecting</span></div>
 </header>
+<div id="connect-panel" hidden>
+  <div class="label">Connect a new agent</div>
+  <p>Give the agent this line:</p>
+  <code class="connect-line"></code>
+  <div class="row"><button class="menu copy-connect">copy</button></div>
+  <p class="hint">Use the same line for every agent. Each one picks its own name for its tab,
+    and the server keeps two active agents from sharing a name.</p>
+</div>
 <main>
   <div id="empty">
     <p>No agents yet.</p>
     <p>Tell an agent:</p>
     <p><code class="connect-line"></code></p>
     <p><button class="menu copy-connect" style="margin:0">copy</button></p>
-    <p style="max-width:560px;font-size:13px">Replace <code>&lt;my-task&gt;</code> with a short name for the job, such as
-      <code>login-fix</code>. It becomes the tab title and keeps each agent's plan and messages apart:
-      give agents that run at the same time different names. Reusing a name continues in the same tab.</p>
+    <p style="max-width:560px;font-size:13px">Use the same line for every agent. Each one picks its own name
+      for its tab, and the server keeps two active agents from sharing a name.</p>
   </div>
   <section id="plan-col" hidden>
     <div class="section-head">
       <div style="display:flex;align-items:center"><span class="label">Plan</span>
-        <button class="menu" id="remove" title="Remove this agent's tab">remove tab</button></div>
+        <button class="menu tab-action" id="remove" title="Remove this agent's tab">remove tab</button></div>
       <div id="goal"></div>
       <div id="status-line"><span class="dot"></span><span id="state"></span></div>
       <div class="progress"><div class="bar" id="bar"></div><span id="progress-text"></span></div>
@@ -478,13 +497,25 @@ $("fb-text").addEventListener("input", (e) => { e.target.style.height = ""; e.ta
 $("remove").addEventListener("click", () => {
   if (current && ws.readyState === 1) ws.send(JSON.stringify({ type: "delete", agent: current }));
 });
-const connectLine = `Run curl -s "${location.origin}/instructions?agent=<my-task>" and follow those instructions while you work. First replace <my-task> with a short name for the job, such as login-fix: it becomes your tab title on the page.`;
+// ---- the connect prompt: the same line for every agent; each fetch starts a new session
+const connectLine = `Run curl -s "${location.origin}/instructions" and follow those instructions while you work.`;
+async function copyText(button, text) {
+  const old = button.textContent;
+  try { await navigator.clipboard.writeText(text); button.textContent = "copied"; }
+  catch { button.textContent = "copy failed"; }
+  setTimeout(() => (button.textContent = old), 1200);
+}
 document.querySelectorAll(".connect-line").forEach((el) => (el.textContent = connectLine));
-document.querySelectorAll(".copy-connect").forEach((b) => b.addEventListener("click", async () => {
-  const old = b.textContent;
-  try { await navigator.clipboard.writeText(connectLine); b.textContent = "copied"; }
-  catch { b.textContent = "copy failed"; } setTimeout(() => (b.textContent = old), 1200);
-}));
+document.querySelectorAll(".copy-connect").forEach((b) => b.addEventListener("click", () => copyText(b, connectLine)));
+function toggleConnect(open = $("connect-panel").hidden) {
+  $("connect-panel").hidden = !open;
+  $("connect-btn").setAttribute("aria-expanded", String(open));
+}
+$("connect-btn").addEventListener("click", () => toggleConnect());
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") toggleConnect(false); });
+document.addEventListener("click", (e) => {
+  if (!$("connect-panel").hidden && !e.target.closest("#connect-panel, #connect-btn")) toggleConnect(false);
+});
 // Tick running task timers without rebuilding the page (that would eat clicks).
 setInterval(() => document.querySelectorAll(".time[data-started]").forEach((el) => (el.textContent = dur(+el.dataset.started))), 1000);
 connect();

@@ -30,6 +30,12 @@ STATIC = ROOT / "static"
 DEFAULT_STATE = ROOT / "data" / "state.json"
 MAX_EVENTS = 1000
 MAX_ATTACHMENT = 10 * 1024 * 1024
+# Each served set of instructions carries its own session token (awd sends it in this
+# header). An agent name belongs to the session that uses it, so two agents cannot
+# share a tab. Another session may take the name over once the owner is done, stopped
+# with an error, or has not been heard from for TAKEOVER_AFTER seconds.
+SESSION_HEADER = "X-AWD-Session"
+TAKEOVER_AFTER = 30 * 60
 # Attached files are served under this policy: an attached SVG or HTML file cannot run
 # scripts or load anything on this origin, even when opened directly.
 MEDIA_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"
@@ -66,7 +72,15 @@ def migrate_2_to_3(data: dict) -> dict:
     return data
 
 
-MIGRATIONS = [migrate_0_to_1, migrate_1_to_2, migrate_2_to_3]
+def migrate_3_to_4(data: dict) -> dict:
+    """Version 4 records which agent session owns each name."""
+    for agent in data.get("agents", {}).values():
+        agent.setdefault("session", None)
+        agent.setdefault("seen", agent.get("updated", 0))
+    return data
+
+
+MIGRATIONS = [migrate_0_to_1, migrate_1_to_2, migrate_2_to_3, migrate_3_to_4]
 STATE_VERSION = len(MIGRATIONS)
 
 
@@ -136,6 +150,8 @@ class Store:
                 "feedback": [],
                 "questions": [],
                 "attachments": [],
+                "session": None,
+                "seen": now(),
                 "created": now(),
                 "updated": now(),
             }
@@ -292,13 +308,14 @@ async def instructions(request):
     """AGENT_PROMPT.md with this server's URL, the awd.py path and (?agent=) the name filled in."""
     agent = request.query.get("agent", "").strip()
     if agent.startswith("<") and agent.endswith(">"):
-        agent = ""  # the placeholder was not replaced: ask the agent to pick a name
+        agent = ""  # an unreplaced placeholder: ask the agent to pick a name
     url = f"{request.scheme}://{request.host}"
-    awd = f"python3 {shlex.quote(str(ROOT / 'awd.py'))} --url {url} --agent "
+    session = uuid.uuid4().hex[:12]  # new for every fetch: one per agent session
+    awd = f"python3 {shlex.quote(str(ROOT / 'awd.py'))} --url {url} --session {session} --agent "
     awd += shlex.quote(agent) if agent else "<name>"
     note = ("" if agent else
-            "\nReplace `<name>` with a short name for your tab, such as the task or repo name, and\n"
-            "use the same name for the whole session.\n")
+            "\nReplace `<name>` with a short name for your tab that says what you work on, such as\n"
+            "`login-fix` or `csv-export`, and use it for the whole session.\n")
     text = (ROOT / "AGENT_PROMPT.md").read_text()
     text = text.replace("{{AWD}}", awd).replace("{{AGENT_NOTE}}", note)
     return web.Response(text=text, content_type="text/markdown", charset="utf-8")
@@ -682,8 +699,66 @@ async def websocket(request):
     return ws
 
 
+def can_use(agent: dict, token: str) -> bool:
+    owner = agent.get("session")
+    if owner in (None, token) or agent["state"] in {"done", "error"}:
+        return True
+    return now() - agent.get("seen", 0) > TAKEOVER_AFTER
+
+
+def guarded_call(request) -> tuple[str, str] | None:
+    """(token, agent name) for an agent call that must own its name, else None."""
+    token, name = request.headers.get(SESSION_HEADER), request.match_info.get("name")
+    if not token or not name:
+        return None
+    if not request.path.startswith("/api/agents/"):
+        return None
+    reads_only = request.method == "GET" and not request.path.endswith("/feedback")
+    return None if reads_only else (token, name)
+
+
+def refuse(agent: dict, name: str) -> web.HTTPConflict:
+    minutes = round((now() - agent.get("seen", 0)) / 60)
+    when = "just now" if minutes < 1 else f"{minutes} min ago"
+    return web.HTTPConflict(text=json.dumps({"error": (
+        f"the name {name!r} is used by another agent (active {when}). "
+        "Pick a different name for --agent and use it from now on.")}), content_type="application/json")
+
+
+async def claim(store: Store, agent: dict, token: str) -> None:
+    """Record the session that uses the name; a takeover makes the tab active again."""
+    took_over = agent.get("session") is not None
+    agent["session"], agent["seen"] = token, now()
+    if took_over and agent["state"] in {"done", "error"}:
+        agent["state"] = "working"  # the new owner is active: protect the name again
+        store.event(agent, "state", "a new agent session took over this name", state="working")
+        await store.changed(agent)
+    store.save()
+
+
+@web.middleware
+async def session_guard(request, handler):
+    """Refuse an agent name that another live session uses; record who uses it."""
+    call_info = guarded_call(request)
+    if call_info is None:
+        return await handler(request)
+    token, name = call_info
+    store = request.app["store"]
+    agent = store.agents.get(name)
+    if agent is not None:
+        if not can_use(agent, token):
+            raise refuse(agent, name)
+        agent["seen"] = now()  # before the handler: a long-poll counts as being alive
+    response = await handler(request)
+    agent = store.agents.get(name)
+    if agent is not None and agent.get("session") != token:
+        await claim(store, agent, token)
+    return response
+
+
 def make_app(state_path: Path) -> web.Application:
-    app = web.Application(client_max_size=MAX_ATTACHMENT * 2)  # base64 is ~4/3 the size
+    app = web.Application(client_max_size=MAX_ATTACHMENT * 2,  # base64 is ~4/3 the size
+                          middlewares=[session_guard])
     app["store"] = Store(state_path)
     app.add_routes(routes)
     app.router.add_static("/static", STATIC)
@@ -706,14 +781,13 @@ def startup_message(host: str, port: int) -> str:
     url = f"http://{local}:{port}"
     return f"""Agent Work Display on {url}/
 
-To connect an agent, give it this line (you or the agent replace <my-task>):
+To connect an agent, give it this line:
 
-  Run curl -s "{url}/instructions?agent=<my-task>" and follow those instructions while you work. First replace <my-task> with a short name for the job, such as login-fix: it becomes your tab title on the page.
+  Run curl -s "{url}/instructions" and follow those instructions while you work.
 
-<my-task> is the agent's name: it becomes the tab title on the page and keeps that
-agent's plan and messages apart from other agents. Use a short name for the job,
-such as login-fix or csv-export, and a different one for each agent running at once.
-Reusing a name later continues in the same tab.
+Each fetch of the instructions starts a new agent session. The agent picks a short
+name for its tab, and the server refuses a name that another active agent uses, so
+every agent gets its own tab.
 """
 
 
