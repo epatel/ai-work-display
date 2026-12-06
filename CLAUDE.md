@@ -16,7 +16,7 @@ and apply the usual idioms.
 - **Long-polling** for user feedback: `GET /api/agents/{name}/feedback?wait=N` waits on a per-agent `asyncio.Event`.
 - **Persistence is one JSON file** (`data/state.json`, gitignored), rewritten atomically (tmp + `os.replace`) on every change. It has a top-level `version`. `migrate()` in `server.py` runs the ordered `MIGRATIONS` steps on load.
 - **Frontend is vanilla HTML/CSS/JS** in `static/index.html`, with no build step and no framework. It re-renders the active agent from state with `innerHTML`, and always escapes through `esc()` (or `rich()`, which escapes and then adds code blocks and mermaid).
-- **Mermaid** is imported from jsDelivr (`MERMAID_URL`) only when a diagram is on screen. Rendered SVGs are cached by source, because the page rebuilds on every update.
+- **Mermaid** is `static/vendor/mermaid.min.js` (gitignored), downloaded by `make vendor` (part of `make setup`) with a pinned version and sha256 in the `Makefile`. The page loads it as a script (`MERMAID_URL`) only when a diagram is on screen. To upgrade, change `MERMAID_VERSION` and `MERMAID_SHA256` together. Rendered SVGs are cached by source, because the page rebuilds on every update.
 - **Attachments** are files in `data/media/<id>` (random ids, never the agent's file name). `/media/{id}` serves them under `MEDIA_CSP` (sandboxed), so an SVG or HTML file cannot script this origin. Keep that header.
 - **`awd.py` is stdlib-only** (argparse + urllib). Keep it free of dependencies, because agents run it with any `python3`, outside the venv.
 

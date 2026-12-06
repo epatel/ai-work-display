@@ -69,8 +69,9 @@ Task statuses: `pending`, `in_progress`, `done`, `failed`, `skipped`, `blocked`.
 Agent calls answer `{"ok": true, "unread": N, ...}`, so `awd` can tell the agent about
 unread messages on every call. Feedback messages come back as `{id, ts, text, re?}`,
 where `re` is the question they answer. Notes, log lines and captions render ```` ``` ````
-code blocks, `` `code` ``, `**bold**` and ```` ```mermaid ```` diagrams (mermaid loads from
-jsDelivr on first use; offline, the diagram source shows as code). Attached files are
+code blocks, `` `code` ``, `**bold**` and ```` ```mermaid ```` diagrams (`make setup`, which
+`make run` runs, downloads a pinned mermaid into `static/vendor/` once and checks its
+checksum; after that the page needs no internet). Attached files are
 stored in `data/media/`. A free-text reply answers the only open question,
 if exactly one is open.
 

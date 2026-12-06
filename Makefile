@@ -3,12 +3,30 @@ PY := $(VENV)/bin/python
 PORT ?= 8765
 HOST ?= 127.0.0.1
 
-.PHONY: run setup demo clean
+# Mermaid (diagrams on the page) is downloaded once, not committed. To upgrade, change
+# both lines: the checksum is the sha256 of dist/mermaid.min.js for that version.
+MERMAID_VERSION := 11.17.2
+MERMAID_SHA256 := 581ed7d74bd9048d0e3a91363927d72ef22942d7722546b27f7cc29e35390eb8
+VENDOR := static/vendor
+MERMAID_STAMP := $(VENDOR)/.mermaid-$(MERMAID_VERSION)
+
+.PHONY: run setup vendor demo clean
 
 run: setup
 	$(PY) server.py --host $(HOST) --port $(PORT)
 
-setup: $(VENV)/.installed
+setup: $(VENV)/.installed vendor
+
+vendor: $(MERMAID_STAMP)
+
+$(MERMAID_STAMP):
+	@mkdir -p $(VENDOR)
+	curl -sSfL -o $(VENDOR)/mermaid.min.js.tmp https://cdn.jsdelivr.net/npm/mermaid@$(MERMAID_VERSION)/dist/mermaid.min.js
+	@echo "$(MERMAID_SHA256)  $(VENDOR)/mermaid.min.js.tmp" | shasum -a 256 -c - >/dev/null \
+		|| { rm -f $(VENDOR)/mermaid.min.js.tmp; echo "mermaid $(MERMAID_VERSION): checksum mismatch, not installed"; exit 1; }
+	mv $(VENDOR)/mermaid.min.js.tmp $(VENDOR)/mermaid.min.js
+	@rm -f $(VENDOR)/.mermaid-*
+	@touch $@
 
 $(VENV)/.installed: requirements.txt
 	python3 -m venv $(VENV)
@@ -19,7 +37,7 @@ demo:
 	AWD_URL=http://127.0.0.1:$(PORT) ./demo.sh
 
 clean:
-	rm -rf $(VENV) data
+	rm -rf $(VENV) data $(VENDOR)
 
 .PHONY: tools tools_update
 

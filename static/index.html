@@ -250,7 +250,9 @@ function setFavicon(attention) {
 }
 
 // ---- rich text: ``` code blocks, ```mermaid diagrams, `inline code`, **bold**
-const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+// Served by this server (no CDN). `make setup` downloads it; the version is pinned in the Makefile.
+// If it is missing, diagrams show as their source.
+const MERMAID_URL = "/static/vendor/mermaid.min.js";
 const diagramCache = new Map();   // source -> rendered SVG (or error HTML)
 let mermaidLib = null, diagramSeq = 0;
 
@@ -274,12 +276,19 @@ function rich(text) {
       : `<div class="diagram loading" data-src="${esc(part)}">rendering diagram…</div>`;
   }).join("");
 }
+let scriptLoads = {};
+function loadScript(src) {
+  return scriptLoads[src] ??= new Promise((resolve, reject) => {
+    const el = Object.assign(document.createElement("script"), { src, onload: resolve, onerror: reject });
+    document.head.appendChild(el);
+  });
+}
 async function renderDiagrams() {
   const pending = [...document.querySelectorAll(".diagram.loading")];
   if (!pending.length) return;
   try {
     if (!mermaidLib) {
-      mermaidLib = (await import(MERMAID_URL)).default;
+      mermaidLib = await loadScript(MERMAID_URL).then(() => globalThis.mermaid);
       mermaidLib.initialize({ startOnLoad: false, theme: "dark", securityLevel: "strict" });
     }
   } catch {

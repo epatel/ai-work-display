@@ -2,3 +2,4 @@ initial-idea.md
 .venv/
 __pycache__/
 data/
+static/vendor/
