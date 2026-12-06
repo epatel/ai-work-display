@@ -5,3 +5,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # the hash-locked tools the workflows install (.github/requirements, make ci-locks)
+  - package-ecosystem: pip
+    directory: /.github/requirements
+    schedule:
+      interval: weekly

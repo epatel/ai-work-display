@@ -10,7 +10,7 @@ MERMAID_SHA256 := 581ed7d74bd9048d0e3a91363927d72ef22942d7722546b27f7cc29e35390e
 VENDOR := static/vendor
 MERMAID_STAMP := $(VENDOR)/.mermaid-$(MERMAID_VERSION)
 
-.PHONY: run setup vendor ask-setup demo check clean
+.PHONY: run setup vendor ask-setup demo check ci-locks clean
 
 run: setup
 	$(PY) server.py --host $(HOST) --port $(PORT)
@@ -27,6 +27,12 @@ $(MERMAID_STAMP):
 	mv $(VENDOR)/mermaid.min.js.tmp $(VENDOR)/mermaid.min.js
 	@rm -f $(VENDOR)/.mermaid-*
 	@touch $@
+
+# The workflows install from hash-locked files (OpenSSF Scorecard: Pinned-Dependencies).
+# Regenerate them after changing a .in file; needs uv.
+ci-locks:
+	cd .github/requirements && for f in ci audit health; do \
+		uv pip compile -q --universal --generate-hashes --python-version 3.11 $$f.in -o $$f.txt; done
 
 # The smoke test: a throwaway server driven through awd.py (CI runs it too).
 check: $(VENV)/.installed

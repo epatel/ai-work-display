@@ -1,0 +1,58 @@
+name: Release
+
+# On a published release: attach the source archive and a signed SLSA build provenance
+# for it (ai-work-display-TAG.tar.gz.intoto.jsonl), so anyone can check the archive came
+# from this repository's workflow (slsa-verifier). Run it by hand for an older tag.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the archive and provenance to
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # uploads the archive to the release; nothing else
+    outputs:
+      hashes: ${{ steps.hash.outputs.hashes }}
+      tag: ${{ steps.hash.outputs.tag }}
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Source archive
+        run: |
+          git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null || { echo "no tag $TAG"; exit 1; }
+          git archive --format=tar.gz --prefix="ai-work-display-$TAG/" -o "ai-work-display-$TAG.tar.gz" "refs/tags/$TAG"
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "ai-work-display-$TAG.tar.gz" --clobber --repo "$GITHUB_REPOSITORY"
+      - id: hash
+        run: |
+          echo "hashes=$(sha256sum "ai-work-display-$TAG.tar.gz" | base64 -w0)" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  provenance:
+    needs: archive
+    permissions:
+      actions: read    # reads the workflow run
+      id-token: write  # signs the provenance (Sigstore)
+      contents: write  # uploads it to the release
+    # the SLSA generator must be referenced by tag, not SHA: its own verification
+    # checks the tag (Scorecard accepts this one)
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
+    with:
+      base64-subjects: ${{ needs.archive.outputs.hashes }}
+      upload-assets: true
+      upload-tag-name: ${{ needs.archive.outputs.tag }}

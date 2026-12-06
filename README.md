@@ -160,7 +160,9 @@ if exactly one is open.
 - `AGENT_PROMPT.md`: the template for agent instructions (`{{AWD}}`, `{{AGENT_NOTE}}`), served at `/instructions`
 - `demo.sh`: a simulated agent
 - `tests/smoke.py`: the smoke test (`make check`)
-- `.github/workflows/`: CI, dependency audit, code health badge and OpenSSF Scorecard
+- `.github/workflows/`: CI, CodeQL, dependency audit, code health badge, OpenSSF Scorecard, and release provenance (SLSA)
+- `.github/requirements/`: the hash-locked tools the workflows install (`make ci-locks` regenerates them)
+- `SECURITY.md`: how to report a vulnerability
 
 ## License
 

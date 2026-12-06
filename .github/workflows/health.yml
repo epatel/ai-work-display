@@ -30,9 +30,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
-      # aihealth is not on PyPI: install the v0.8.1 release by its commit
+      # aihealth is not on PyPI: the v0.8.1 release by its commit, locked with hashes
+      # together with its dependencies (make ci-locks)
       - name: Install aihealth
-        run: python -m pip install -q "aihealth @ git+https://github.com/epatel/ai-health@78f091bad7ab79df679a454915fec103564b2c57"
+        run: python -m pip install -q --require-hashes -r .github/requirements/health.txt
       - name: Score
         run: |
           aihealth scan --format badge . > "$RUNNER_TEMP/aihealth.json"

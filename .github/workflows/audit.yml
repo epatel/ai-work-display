@@ -7,9 +7,9 @@ name: Audit
 on:
   push:
     branches: [main]
-    paths: [requirements.txt, requirements-ask.txt, .github/workflows/audit.yml]
+    paths: [requirements.txt, requirements-ask.txt, .github/requirements/audit.txt, .github/workflows/audit.yml]
   pull_request:
-    paths: [requirements.txt, requirements-ask.txt, .github/workflows/audit.yml]
+    paths: [requirements.txt, requirements-ask.txt, .github/requirements/audit.txt, .github/workflows/audit.yml]
   schedule:
     - cron: "0 5 * * *"
   workflow_dispatch:
@@ -28,15 +28,13 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
-      - name: Resolve the dependencies
-        run: |
-          python -m venv "$RUNNER_TEMP/app"
-          "$RUNNER_TEMP/app/bin/pip" install -q -r requirements.txt -r requirements-ask.txt
-          "$RUNNER_TEMP/app/bin/pip" freeze > "$RUNNER_TEMP/requirements.txt"
-          cat "$RUNNER_TEMP/requirements.txt"
-      - name: pip-audit
+      # pip-audit itself, locked with hashes (make ci-locks)
+      - name: Install pip-audit
         run: |
           python -m venv "$RUNNER_TEMP/audit"
-          "$RUNNER_TEMP/audit/bin/pip" install -q "pip-audit==2.10.1"
-          "$RUNNER_TEMP/audit/bin/pip-audit" -r "$RUNNER_TEMP/requirements.txt" \
-            --no-deps --disable-pip --progress-spinner off --desc on
+          "$RUNNER_TEMP/audit/bin/pip" install -q --require-hashes -r .github/requirements/audit.txt
+      # pip-audit resolves the ranges in its own throwaway environment
+      - name: pip-audit
+        run: |
+          "$RUNNER_TEMP/audit/bin/pip-audit" -r requirements.txt -r requirements-ask.txt \
+            --progress-spinner off --desc on
