@@ -18,6 +18,7 @@ flowchart LR
 ```sh
 make run            # creates .venv, installs aiohttp, serves http://127.0.0.1:8765/
 make demo           # in another terminal: a fake agent works through a plan
+make run PORT=9009  # another port (then: make demo PORT=9009, and AWD_URL=http://127.0.0.1:9009 for agents)
 make tools          # ast status (agent tools); make tools_update runs ast update
 ```
 
@@ -26,12 +27,19 @@ The server listens on localhost only, unless you pass another `--host`. It has n
 
 ## Hook up an agent
 
-Give the agent [`AGENT_PROMPT.md`](AGENT_PROMPT.md), with `<AWD_DIR>` replaced by
-this directory. For example, in a Claude Code session:
+Tell the agent, for example in a Claude Code session (the **connect agent** button on
+the page copies this line):
 
-> Follow the instructions in /path/to/ai-work-display/AGENT_PROMPT.md. Your agent name is `login-fix`.
+> Run curl -s "http://127.0.0.1:8765/instructions?agent=login-fix" and follow those instructions while you work.
 
-The agent uses `awd.py`. It needs only the Python standard library, not the venv.
+`make run` prints this line with the right port. The `agent` value is the agent's
+name: it becomes the tab title and keeps each agent's plan and messages apart. Give
+agents that run at the same time different names. Reusing a name continues in the same tab.
+
+`GET /instructions` serves [`AGENT_PROMPT.md`](AGENT_PROMPT.md) with this server's URL,
+the path to `awd.py` and the agent name (`?agent=`, optional) already filled in. The agent uses
+`awd.py`. It needs only the Python standard library, not the venv, and it runs on the
+same machine as the server.
 
 ## HTTP API
 
@@ -49,6 +57,7 @@ All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on fi
 | POST | `/api/agents/{name}/feedback` | `{text}` | Send a message to the agent |
 | GET | `/api/agents`, `/api/agents/{name}` | | Current state |
 | DELETE | `/api/agents/{name}` | | Remove the tab |
+| GET | `/instructions` | `?agent=NAME` | Agent instructions (markdown), filled in for this server |
 | GET | `/ws` | | WebSocket: `snapshot`, `agent`, `removed` messages |
 
 Task statuses: `pending`, `in_progress`, `done`, `failed`, `skipped`, `blocked`.
@@ -58,5 +67,5 @@ Task statuses: `pending`, `in_progress`, `done`, `failed`, `skipped`, `blocked`.
 - `server.py`: the HTTP and WebSocket server, which stores state in `data/state.json` (versioned for migrations)
 - `static/index.html`: the page, with no build step
 - `awd.py`: the command-line client for agents
-- `AGENT_PROMPT.md`: instructions to give an agent
+- `AGENT_PROMPT.md`: the template for agent instructions (`{{AWD}}`, `{{AGENT_NOTE}}`), served at `/instructions`
 - `demo.sh`: a simulated agent

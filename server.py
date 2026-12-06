@@ -13,6 +13,7 @@ import argparse
 import asyncio
 import json
 import os
+import shlex
 import time
 import uuid
 from pathlib import Path
@@ -220,6 +221,21 @@ routes = web.RouteTableDef()
 @routes.get("/")
 async def index(request):
     return web.FileResponse(STATIC / "index.html")
+
+
+@routes.get("/instructions")
+async def instructions(request):
+    """AGENT_PROMPT.md with this server's URL, the awd.py path and (?agent=) the name filled in."""
+    agent = request.query.get("agent", "").strip()
+    url = f"{request.scheme}://{request.host}"
+    awd = f"python3 {shlex.quote(str(ROOT / 'awd.py'))} --url {url} --agent "
+    awd += shlex.quote(agent) if agent else "<name>"
+    note = ("" if agent else
+            "\nReplace `<name>` with a short name for your tab, such as the task or repo name, and\n"
+            "use the same name for the whole session.\n")
+    text = (ROOT / "AGENT_PROMPT.md").read_text()
+    text = text.replace("{{AWD}}", awd).replace("{{AGENT_NOTE}}", note)
+    return web.Response(text=text, content_type="text/markdown", charset="utf-8")
 
 
 @routes.get("/api/agents")
@@ -479,13 +495,29 @@ def make_app(state_path: Path) -> web.Application:
     return app
 
 
+def startup_message(host: str, port: int) -> str:
+    local = "127.0.0.1" if host in {"0.0.0.0", "::", ""} else host
+    url = f"http://{local}:{port}"
+    return f"""Agent Work Display on {url}/
+
+To connect an agent, give it this line (replace <my-task>):
+
+  Run curl -s "{url}/instructions?agent=<my-task>" and follow those instructions while you work.
+
+<my-task> is the agent's name: it becomes the tab title on the page and keeps that
+agent's plan and messages apart from other agents. Use a short name for the job,
+such as login-fix or csv-export, and a different one for each agent running at once.
+Reusing a name later continues in the same tab.
+"""
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--host", default=os.environ.get("AWD_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("AWD_PORT", 8765)))
     parser.add_argument("--state", type=Path, default=DEFAULT_STATE, help="JSON file for persisted state")
     args = parser.parse_args()
-    print(f"Agent Work Display on http://{args.host}:{args.port}/")
+    print(startup_message(args.host, args.port), flush=True)
     web.run_app(make_app(args.state), host=args.host, port=args.port, print=None)
 
 

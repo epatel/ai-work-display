@@ -113,12 +113,18 @@
 <header>
   <h1>Agent&nbsp;Work</h1>
   <nav id="tabs"></nav>
+  <button class="menu copy-connect" title="Copy a prompt that connects an agent to this page">connect agent</button>
   <div id="conn"><span class="dot"></span><span>connecting</span></div>
 </header>
 <main>
   <div id="empty">
     <p>No agents yet.</p>
-    <p>Have an agent run <code>python3 awd.py --agent my-agent plan "First task" "Second task"</code></p>
+    <p>Tell an agent:</p>
+    <p><code class="connect-line"></code></p>
+    <p><button class="menu copy-connect" style="margin:0">copy</button></p>
+    <p style="max-width:560px;font-size:13px">Replace <code>&lt;my-task&gt;</code> with a short name for the job, such as
+      <code>login-fix</code>. It becomes the tab title and keeps each agent's plan and messages apart:
+      give agents that run at the same time different names. Reusing a name continues in the same tab.</p>
   </div>
   <section id="plan-col" hidden>
     <div class="section-head">
@@ -270,6 +276,13 @@ $("fb-text").addEventListener("input", (e) => { e.target.style.height = ""; e.ta
 $("remove").addEventListener("click", () => {
   if (current && ws.readyState === 1) ws.send(JSON.stringify({ type: "delete", agent: current }));
 });
+const connectLine = `Run curl -s "${location.origin}/instructions?agent=<my-task>" and follow those instructions while you work.`;
+document.querySelectorAll(".connect-line").forEach((el) => (el.textContent = connectLine));
+document.querySelectorAll(".copy-connect").forEach((b) => b.addEventListener("click", async () => {
+  const old = b.textContent;
+  try { await navigator.clipboard.writeText(connectLine); b.textContent = "copied"; }
+  catch { b.textContent = "copy failed"; } setTimeout(() => (b.textContent = old), 1200);
+}));
 setInterval(() => { if (current && agents[current]) renderAgent(agents[current]); }, 1000);
 connect();
 </script>

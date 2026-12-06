@@ -6,13 +6,17 @@ The person can also send you messages from the page. Check for them.
 
 ## Setup
 
-- Tool: `python3 <AWD_DIR>/awd.py` (standard library only, no install). Below it is written `awd`.
-- Agent name: pick a short name for your tab, e.g. the task or repo name, and use the
-  same name for the whole session: `export AWD_AGENT=<name>` or pass `--agent <name>`
-  on every call. Each call is independent, so if your shell does not keep env vars
-  between commands, pass `--agent` every time.
-- Server: `AWD_URL` (default `http://127.0.0.1:8765`). If `awd` says it cannot reach
-  the server, tell the person once and continue your work without reporting.
+Below, `awd` stands for this command (standard library only, no install):
+
+```sh
+{{AWD}}
+```
+
+Write it out in full on every call: do not rely on aliases or env vars surviving
+between your shell commands.
+{{AGENT_NOTE}}
+If `awd` says it cannot reach the server, tell the person once and continue your work
+without reporting.
 
 ## What to do
 

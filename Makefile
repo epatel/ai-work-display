@@ -1,10 +1,12 @@
 VENV := .venv
 PY := $(VENV)/bin/python
+PORT ?= 8765
+HOST ?= 127.0.0.1
 
 .PHONY: run setup demo clean
 
 run: setup
-	$(PY) server.py
+	$(PY) server.py --host $(HOST) --port $(PORT)
 
 setup: $(VENV)/.installed
 
@@ -14,7 +16,7 @@ $(VENV)/.installed: requirements.txt
 	touch $@
 
 demo:
-	./demo.sh
+	AWD_URL=http://127.0.0.1:$(PORT) ./demo.sh
 
 clean:
 	rm -rf $(VENV) data

@@ -4,7 +4,7 @@
 Standard library only, so any agent can run it with any Python 3.8+.
 
 Environment:
-  AWD_URL    server URL (default http://127.0.0.1:8765)
+  AWD_URL    server URL (default http://127.0.0.1:8765, or pass --url URL)
   AWD_AGENT  agent name / tab (or pass --agent NAME)
 
 Examples:
@@ -31,8 +31,11 @@ import urllib.parse
 import urllib.request
 
 
+SERVER = os.environ.get("AWD_URL", "http://127.0.0.1:8765")
+
+
 def call(method: str, path: str, data: dict | None = None, timeout: float = 30) -> dict:
-    url = os.environ.get("AWD_URL", "http://127.0.0.1:8765").rstrip("/") + path
+    url = SERVER.rstrip("/") + path
     payload = json.dumps(data).encode() if data is not None else None
     req = urllib.request.Request(url, data=payload, method=method,
                                  headers={"Content-Type": "application/json"})
@@ -124,6 +127,7 @@ STATUS_COMMANDS = [("start", "in_progress"), ("done", "done"), ("fail", "failed"
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="awd", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--agent", default=os.environ.get("AWD_AGENT"), help="agent name (default $AWD_AGENT)")
+    p.add_argument("--url", default=SERVER, help="server URL (default $AWD_URL or http://127.0.0.1:8765)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("plan", help="replace the task list")
@@ -179,6 +183,8 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     if not a.agent:
         p.error("set AWD_AGENT or pass --agent NAME")
+    global SERVER
+    SERVER = a.url
     base = "/api/agents/" + urllib.parse.quote(a.agent, safe="")
     return a.func(a, base) or 0
 

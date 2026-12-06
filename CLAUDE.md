@@ -23,6 +23,7 @@ and apply the usual idioms.
 ```sh
 make run                 # create .venv if needed, install requirements, serve http://127.0.0.1:8765/
 make demo                # run a simulated agent against the server (server must run)
+make run PORT=9009       # another port; HOST=0.0.0.0 to listen on all interfaces
 .venv/bin/python server.py --port 8799 --state /tmp/s.json   # second instance for testing
 AWD_AGENT=x python3 awd.py plan "A" "B"                      # report as agent "x"
 ```
@@ -30,7 +31,7 @@ AWD_AGENT=x python3 awd.py plan "A" "B"                      # report as agent "
 ## Change rules
 
 - The agent protocol has four parts that must agree: `server.py` routes, `awd.py`,
-  `AGENT_PROMPT.md` (what agents are told) and the API table in `README.md`. Change all of them together.
+  `AGENT_PROMPT.md` (what agents are told, served filled in at `/instructions`) and the API table in `README.md`. Change all of them together.
 - When `state.json`'s shape changes, append a step to `MIGRATIONS` (`STATE_VERSION` follows). Never edit a shipped step.
 
 ## Code health
