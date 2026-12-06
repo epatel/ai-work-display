@@ -68,6 +68,9 @@ output is what you see. `statusline --then "bash ~/.claude/statusline-command.sh
 
 - The 5-hour and weekly numbers are your account's; Claude Code reports them for
   Pro, Max and Ultra plans.
+- A tick on the 5h and 7d bars marks how much of the window has gone by, as the status
+  line's pace marker does. Its color says where the current pace ends at the reset:
+  green under 75%, amber under 100%, red under 120%, violet past that.
 - The context meter belongs to the tab whose `awd` calls run in the same folder as the
   Claude Code session (`awd` sends its folder with each call).
 - Nothing is stored: the numbers live in the server's memory and are dimmed when they

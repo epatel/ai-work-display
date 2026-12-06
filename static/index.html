@@ -151,13 +151,18 @@
   #usage { display: flex; gap: 14px; align-items: center; margin-left: auto; margin-right: 14px; }
   #usage:not([hidden]) + #connect-btn { margin-left: 0; }
   .meter { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); color: var(--dim); cursor: default; }
-  .meter .m-bar { width: 56px; height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .meter .m-bar { position: relative; width: 56px; height: 5px; border-radius: 3px; background: var(--line); }
   .meter .m-bar span { display: block; height: 100%; border-radius: 3px; background: var(--green); }
   .meter.mid .m-bar span { background: var(--amber); }
   .meter.high .m-bar span { background: var(--red); }
   .meter.high .m-pct { color: var(--red); }
   .meter .m-pct { min-width: 30px; color: var(--text); }
   .meter.stale { opacity: .45; }
+  .meter .m-bar i { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); }
+  .meter .m-bar i.p-easy { background: var(--green); }
+  .meter .m-bar i.p-close { background: var(--amber); }
+  .meter .m-bar i.p-over { background: var(--red); }
+  .meter .m-bar i.p-runaway { background: var(--violet); }
   #fb-mode { display: flex; gap: 4px; padding: 8px 16px 0; background: var(--panel); border-top: 1px solid var(--line); }
   #fb-mode + form { border-top: 0; }
   #fb-mode .mode { background: none; border: 1px solid transparent; border-radius: 5px; color: var(--faint);
@@ -334,12 +339,29 @@ function untilText(ts) {
   const s = Math.max(0, ts - Date.now() / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
   return h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : h ? `${h}h ${m}m` : `${m}m`;
 }
-function meter(label, pct, title, ts) {
+// The pace marker, as in the status line: how much of a limit's window has gone by.
+// Its color says where the current pace ends at the reset: under 75%, under 100%,
+// under 120%, or past that. Too early in a window to tell: plain.
+const WINDOW = { five_hour: 5 * 3600, seven_day: 7 * 86400 };
+function pace(used, resetsAt, length) {
+  const elapsed = length - (resetsAt - Date.now() / 1000);
+  if (!resetsAt || elapsed <= 0 || elapsed >= length) return null;
+  const at = (100 * elapsed) / length, projected = elapsed >= length * 0.03 ? (used * length) / elapsed : null;
+  const tier = projected == null ? "" : projected < 75 ? "p-easy" : projected < 100 ? "p-close" : projected < 120 ? "p-over" : "p-runaway";
+  return { at, projected, tier };
+}
+function meter(label, pct, title, ts, mark) {
   const p = Math.max(0, Math.min(100, pct)), level = p >= 80 ? "high" : p >= 50 ? "mid" : "low";
   const stale = Date.now() / 1000 - ts > STALE ? " stale" : "";
   const age = stale ? ` (last update ${clock(ts)})` : "";
+  const tick = mark ? `<i class="${mark.tier}" style="left:${mark.at}%"></i>` : "";
   return `<span class="meter ${level}${stale}" title="${esc(title + age)}"><span class="m-label">${label}</span>
-    <span class="m-bar"><span style="width:${p}%"></span></span><span class="m-pct">${Math.round(p)}%</span></span>`;
+    <span class="m-bar"><span style="width:${p}%"></span>${tick}</span><span class="m-pct">${Math.round(p)}%</span></span>`;
+}
+function paceText(mark) {
+  if (!mark) return "";
+  const gone = `\n${Math.round(mark.at)}% of the window has gone by`;
+  return mark.projected == null ? gone : `${gone}; at this pace ${Math.round(mark.projected)}% by the reset`;
 }
 function renderUsage() {
   const out = [], limits = usage?.limits, ctx = current && usage?.contexts?.[current];
@@ -348,12 +370,16 @@ function renderUsage() {
   for (const [key, label, name] of [["five_hour", "5h", "5-hour"], ["seven_day", "7d", "weekly"]]) {
     const w = limits?.[key];
     if (w?.used_percentage == null || (w.resets_at && w.resets_at * 1000 < Date.now())) continue;
+    const mark = pace(w.used_percentage, w.resets_at, WINDOW[key]);
     out.push(meter(label, w.used_percentage, `${name} limit: ${w.used_percentage}% used` +
-      (w.resets_at ? `, resets in ${untilText(w.resets_at)} (${new Date(w.resets_at * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })})` : ""), limits.ts));
+      (w.resets_at ? `, resets in ${untilText(w.resets_at)} (${new Date(w.resets_at * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })})` : "") +
+      paceText(mark), limits.ts, mark));
   }
   $("usage").innerHTML = out.join("");
   $("usage").hidden = !out.length;
 }
+
+setInterval(renderUsage, 60 * 1000);  // time moves the pace markers and the reset countdown
 
 function syncSpinners() {
   document.querySelectorAll(".spin").forEach((el) => el.getAnimations().forEach((a) => (a.startTime = 0)));
