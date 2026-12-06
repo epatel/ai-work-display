@@ -49,6 +49,7 @@
   #goal { font-size: 17px; font-weight: 600; margin: 4px 0 6px; }
   #goal:empty::before { content: "No goal set"; color: var(--faint); font-weight: 400; }
   #status-line { color: var(--dim); display: flex; gap: 8px; align-items: center; }
+  #state-age { color: var(--faint); font: 11px var(--mono); }
   .progress { display: flex; align-items: center; gap: 10px; margin-top: 12px; font: 12px var(--mono); color: var(--dim); }
   .bar { flex: 1; height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; display: flex; }
   .bar span { display: block; height: 100%; transition: width .3s; }
@@ -253,7 +254,7 @@
         <button class="menu tab-action" id="ask-retro" title="Ask the agent to look back on this work and give feedback">ask for feedback</button>
         <button class="menu tab-action" id="remove" title="Remove this agent's tab">remove tab</button></div>
       <div id="goal"></div>
-      <div id="status-line"><span class="dot"></span><span id="state"></span></div>
+      <div id="status-line"><span class="dot"></span><span id="state"></span><span id="state-age"></span></div>
       <div class="progress"><div class="bar" id="bar"></div><span id="progress-text"></span></div>
       <div id="question" hidden></div>
     </div>
@@ -290,6 +291,17 @@ function dur(a, b) {
 }
 function* walk(tasks) { for (const t of tasks) { yield t; yield* walk(t.subtasks); } }
 function leaves(tasks) { return [...walk(tasks)].filter((t) => !t.subtasks.length); }
+// How long the agent has been in its state: "since 19:38 · 4m". The server moves an
+// agent back to working when it does something, so a long-held state is a real one.
+function stateAge(ts) {
+  const el = $("state-age");
+  el.dataset.ts = ts || "";
+  if (!ts) { el.textContent = ""; return; }
+  const s = Math.max(0, Date.now() / 1000 - ts), m = Math.floor(s / 60);
+  el.textContent = `since ${clock(ts).slice(0, 5)} · ${m < 1 ? "just now" : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`}`;
+}
+setInterval(() => stateAge(+$("state-age").dataset.ts || 0), 30 * 1000);
+
 function needsAttention(a) { return a.state === "waiting" || a.state === "error"; }
 
 function connect() {
@@ -488,7 +500,8 @@ async function loadTextPreviews() {
 
 function renderAgent(a) {
   $("goal").textContent = a.goal;
-  $("status-line").firstElementChild.className = `dot ${a.state}`;
+  $("status-line").firstElementChild.className = `dot ${esc(a.state)}`;
+  stateAge(a.state_ts);
   $("state").textContent = a.state + (a.message && a.state !== "waiting" ? ` — ${a.message}` : "");
   const open = (a.questions || []).filter((q) => !q.answered);
   const banner = open.filter((q) => !q.task);
@@ -551,7 +564,7 @@ function taskTime(t) {
 function taskList(tasks, byTask, files) {
   return tasks.map((t) => {
     const time = taskTime(t);
-    const live = t.status === "in_progress" && t.started ? ` data-started="${t.started}"` : "";
+    const live = t.status === "in_progress" && t.started ? ` data-started="${esc(t.started)}"` : "";
     const icon = t.status === "in_progress" ? `<span class="spin"></span>` : ICON[t.status];
     return `<li><div class="task s-${esc(t.status)}">
       <span class="icon">${icon}</span>

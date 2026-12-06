@@ -103,8 +103,43 @@ def protocol(base: str, tmp: str) -> None:
     media = get(base + "/api/agents/smoke")["attachments"][0]
     check(get(f"{base}/media/{media['id']}") == "attached text", "attach stores a file served at /media/ID")
 
+    state_follows_activity(base, awd)
+
     awd("state", "done", "finished")
     check(get(base + "/api/agents/smoke")["state"] == "done", "state sets the agent state")
+
+
+def state_follows_activity(base: str, awd) -> None:
+    def state():
+        a = get(base + "/api/agents/smoke")
+        return a["state"], a["message"], a.get("state_ts")
+
+    awd("state", "waiting", "Commit?")
+    _, _, since = state()
+    check(state()[0] == "waiting" and since, "a state change notes its time (state_ts)")
+    awd("log", "answered in the chat; committing")
+    check(state()[:2] == ("working", ""), "a log line moves a hand-set waiting to working")
+
+    awd("ask", "Push?", "--options", "Yes", "No")
+    awd("log", "doing other work meanwhile")
+    check(state()[0] == "waiting", "waiting stays while a question is open")
+    qid = get(base + "/api/agents/smoke")["questions"][-1]["id"]
+    post(base + "/api/agents/smoke/feedback", {"text": "Yes", "reply_to": qid})
+    check(state()[0] == "working", "answering the question clears waiting")
+    awd("feedback")
+
+    awd("state", "idle", "Waiting for your next request")
+    awd("start", "2")
+    check(state()[0] == "working", "starting a task wakes an idle agent")
+    awd("done", "2")
+    awd("state", "done", "all done")
+    post(base + "/api/agents/smoke/feedback", {"text": "one more thing"})
+    check(state()[0] == "done", "a message from the page alone does not change the state")
+    awd("feedback")
+    check(state()[0] == "working", "reading a message wakes a done agent")
+    awd("log", "final summary")
+    awd("state", "idle", "Waiting for your next request")
+    check(state()[0] == "idle", "the state set after the last log line stays")
 
 
 def main() -> None:

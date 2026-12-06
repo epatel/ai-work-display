@@ -14,6 +14,7 @@ and apply the usual idioms.
 - **aiohttp server**: all of it is in `server.py`. Routes are on one `web.RouteTableDef`. State is a single `Store` in `app["store"]`.
 - **Plain JSON-over-HTTP API + one WebSocket** (`/ws`): the server pushes the full agent object on every change (`{"type":"agent"}`), not diffs. A snapshot is sent on connect.
 - **Long-polling** for user feedback: `GET /api/agents/{name}/feedback?wait=N` waits on a per-agent `asyncio.Event`. `awd` reads with `peek=1` and confirms with `POST .../feedback/read` after printing, so a dying reader loses nothing; `watch=1` makes a newer `awd watch` replace the older one.
+- **Agent state follows activity**: `wake()` in `server.py` moves idle/done/waiting to working on every agent call that does work (not while a question is open); change the state only through `set_state()`, which stamps `state_ts`.
 - **Usage meters** (`POST /api/usage`, from `awd.py statusline`) live in `Store.usage`, in memory only: never put them in `state.json`.
 - **Persistence is one JSON file** (`data/state.json`, gitignored), rewritten atomically (tmp + `os.replace`) on every change. It has a top-level `version`. `migrate()` in `server.py` runs the ordered `MIGRATIONS` steps on load.
 - **Frontend is vanilla HTML/CSS/JS** in `static/index.html`, with no build step and no framework. It re-renders the active agent from state with `innerHTML`, and always escapes through `esc()` (in `static/markdown.js`, with the markdown renderer) (or `rich()`, which escapes and then adds code blocks and mermaid).

@@ -129,7 +129,7 @@ All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on fi
 | POST | `/api/agents/{name}/asks` | `{question}` | (Page) Ask Claude about this agent's work; the answer arrives over `/ws`. 501 without the SDK |
 | POST | `/api/agents/{name}/questions` | `{text, options?: [str], task?}` | Ask the person; options become answer buttons |
 | POST | `/api/agents/{name}/log` | `{message, level?: info\|success\|warn\|error\|question, task?}` | Activity line (`question` sets the state to waiting) |
-| PATCH | `/api/agents/{name}` | `{state?: working\|idle\|waiting\|done\|error, message?, goal?}` | Agent state |
+| PATCH | `/api/agents/{name}` | `{state?: working\|idle\|waiting\|done\|error, message?, goal?}` | Agent state (`state_ts` notes when it changed) |
 | GET | `/api/agents/{name}/feedback` | `?wait=SECONDS&peek=1&watch=1` | Read user messages; long-polls up to `wait`. `peek`: leave them unread until confirmed. `watch`: the agent's watch; a newer one replaces it (`{"replaced": true}`) |
 | POST | `/api/agents/{name}/feedback/read` | `{ids}` | Confirm messages the agent has shown; only then do they count as read |
 | POST | `/api/agents/{name}/feedback` | `{text, reply_to?}` | Send a message to the agent (`reply_to`: question id) |
@@ -139,6 +139,10 @@ All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on fi
 | GET | `/ws` | | WebSocket: `snapshot`, `agent`, `removed` messages |
 
 Task statuses: `pending`, `in_progress`, `done`, `failed`, `skipped`, `blocked`.
+
+The state follows the activity: an agent call that does work (plan, task add, change or
+removal, log line, attachment, retrospective, reading messages) moves `idle`, `done` and
+`waiting` to `working`, except `waiting` while a question is open. Set the state last.
 
 Agent calls may send `X-AWD-Session: TOKEN`; a call for a name that another live
 session owns gets `409`. Agent calls answer `{"ok": true, "unread": N, ...}`, so `awd` can tell the agent about

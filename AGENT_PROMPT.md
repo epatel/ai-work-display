@@ -138,6 +138,11 @@ without reporting.
 
    If that prints `(no feedback)`, decide yourself if it is safe, or ask in your chat.
 
+   Ask with `awd ask`, not `awd state waiting "..."`: an answer on the page clears the
+   question and the waiting state. You need not reset the state after an answer: your
+   next call that does work (a log line, a task change, reading a message) moves
+   `waiting`, `idle` and `done` back to `working`. Waiting stays while a question is open.
+
    **Stay reachable while you wait or are idle.** If you can run a command in the
    background and get told when it ends (for example a background shell command in
    Claude Code), start this whenever you stop to wait for the person, or finish a
@@ -164,6 +169,9 @@ without reporting.
    ```
 
    Use `awd state error "..."` if you have to stop because of a problem.
+   Set the state last, after your final log line: a log line after it would move the
+   agent back to `working`. When you stop to wait for the person's next request, use
+   `awd state idle "Waiting for your next request"` the same way.
 
 9. **When the person asks for a retrospective**, look back on the whole task list and
    answer with `awd retro` (markdown; it shows as its own card on the page, which the

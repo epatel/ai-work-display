@@ -105,8 +105,15 @@ def migrate_6_to_7(data: dict) -> dict:
     return data
 
 
+def migrate_7_to_8(data: dict) -> dict:
+    """Version 8 records when the agent's state last changed ("state_ts"), shown on the page."""
+    for agent in data.get("agents", {}).values():
+        agent.setdefault("state_ts", agent.get("updated", 0))
+    return data
+
+
 MIGRATIONS = [migrate_0_to_1, migrate_1_to_2, migrate_2_to_3, migrate_3_to_4, migrate_4_to_5, migrate_5_to_6,
-              migrate_6_to_7]
+              migrate_6_to_7, migrate_7_to_8]
 STATE_VERSION = len(MIGRATIONS)
 
 
@@ -177,6 +184,7 @@ class Store:
             self.agents[name] = {
                 "name": name,
                 "state": "idle",
+                "state_ts": now(),
                 "message": "",
                 "goal": "",
                 "tasks": [],
@@ -403,7 +411,7 @@ async def update_agent(request):
             raise BadRequest(f"unknown state {data['state']!r}; use one of {sorted(AGENT_STATES)}")
         if data["state"] != agent["state"]:
             store.event(agent, "state", str(data.get("message", "")), state=data["state"])
-        agent["state"] = data["state"]
+        set_state(agent, data["state"])
     if "message" in data:
         agent["message"] = str(data["message"])
     if "goal" in data:
@@ -437,8 +445,7 @@ async def put_plan(request):
     agent["tasks"] = tasks
     if "goal" in data:
         agent["goal"] = str(data["goal"])
-    if agent["state"] == "idle":
-        agent["state"] = "working"
+    wake(agent)
     store.event(agent, "plan", str(data.get("message", "")) or
                 f"{'new ' if kept else ''}plan with {len(ids)} tasks" + (" (the finished one is under earlier plans)" if kept else ""))
     await store.changed(agent)
@@ -465,6 +472,7 @@ async def add_task(request):
         raise BadRequest(f"task id {task['id']!r} already exists")
     siblings.append(task)
     store.event(agent, "added", "", task=task["id"], title=task["title"])
+    wake(agent)
     await store.changed(agent)
     return ok(agent, id=task["id"])
 
@@ -485,8 +493,7 @@ async def update_task(request):
     elif "note" in data:
         task["note"] = str(data["note"])
         store.event(agent, "note", task["note"], task=task["id"], title=task["title"])
-    if data.get("status") == "in_progress" and agent["state"] in {"idle", "waiting"}:
-        agent["state"] = "working"
+    wake(agent)
     await store.changed(agent)
     return ok(agent)
 
@@ -509,6 +516,7 @@ async def delete_task(request):
     if not task:
         raise web.HTTPNotFound(text=json.dumps({"error": f"no task {tid!r}"}), content_type="application/json")
     store.event(agent, "removed", "", task=tid, title=task["title"])
+    wake(agent)
     await store.changed(agent)
     return ok(agent)
 
@@ -530,6 +538,7 @@ async def post_log(request):
         await store.changed(agent)
         return ok(agent, id=qid)
     store.event(agent, "log", message, level=level, task=data.get("task"))
+    wake(agent)
     await store.changed(agent)
     return ok(agent)
 
@@ -571,13 +580,32 @@ def add_question(store: Store, agent: dict, question: dict) -> str:
     text, task = question["text"], question["task"]
     agent["questions"].append({"id": qid, "ts": now(), **question, "answer": None, "answered": None})
     store.event(agent, "log", text, level="question", qid=qid, task=task)
-    agent["state"] = "waiting"
-    agent["message"] = text
+    set_state(agent, "waiting", text)
     return qid
 
 
 def open_questions(agent: dict) -> list[dict]:
     return [q for q in agent["questions"] if q["answered"] is None]
+
+
+def set_state(agent: dict, state: str, message: str | None = None) -> None:
+    """Change the agent's state, noting when it last changed (state_ts)."""
+    if state != agent["state"]:
+        agent["state"], agent["state_ts"] = state, now()
+    if message is not None:
+        agent["message"] = message
+
+
+AWAKE_FROM = {"idle", "done"}
+
+
+def wake(agent: dict) -> None:
+    """The agent is working again: an agent call that does work moves idle, done and
+    waiting to working, so the state never lags behind the activity. Waiting stays while
+    a question is open. Setting the state explicitly (PATCH, awd state) still wins."""
+    waiting_for_nothing = agent["state"] == "waiting" and not open_questions(agent)
+    if agent["state"] in AWAKE_FROM or waiting_for_nothing:
+        set_state(agent, "working", "")
 
 
 @routes.post("/api/agents/{name}/retros")
@@ -591,6 +619,7 @@ async def post_retro(request):
     rid = uuid.uuid4().hex[:8]
     agent["retros"].append({"id": rid, "ts": now(), "text": text})
     store.event(agent, "retro", "", rid=rid)
+    wake(agent)
     await store.changed(agent)
     return ok(agent, id=rid)
 
@@ -665,6 +694,7 @@ async def post_attachment(request):
     (store.media / att["id"]).write_bytes(raw)
     agent["attachments"].append(att)
     store.event(agent, "attachment", att["caption"], aid=att["id"], task=att["task"])
+    wake(agent)
     await store.changed(agent)
     return ok(agent, id=att["id"], url=f"/media/{att['id']}")
 
@@ -809,6 +839,7 @@ async def mark_delivered(store: Store, agent: dict, pending: list[dict]) -> None
     for f in pending:
         f["delivered"] = now()
     store.event(agent, "delivered", f"{len(pending)} message(s) read by agent")
+    wake(agent)
     await store.changed(agent)
 
 
@@ -845,7 +876,7 @@ async def add_feedback(store: Store, name: str, text: str, reply_to=None) -> Non
     if question:
         question.update(answer=text, answered=now())
         if not open_questions(agent) and agent["state"] == "waiting":
-            agent["state"], agent["message"] = "working", ""
+            set_state(agent, "working", "")
     store.signal(name).set()
     await store.changed(agent)
 
@@ -908,7 +939,7 @@ async def claim(store: Store, agent: dict, token: str) -> None:
     took_over = agent.get("session") is not None
     agent["session"], agent["seen"] = token, now()
     if took_over and agent["state"] in {"done", "error"}:
-        agent["state"] = "working"  # the new owner is active: protect the name again
+        set_state(agent, "working")  # the new owner is active: protect the name again
         store.event(agent, "state", "a new agent session took over this name", state="working")
         await store.changed(agent)
     store.save()
