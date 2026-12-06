@@ -10,7 +10,7 @@ MERMAID_SHA256 := 581ed7d74bd9048d0e3a91363927d72ef22942d7722546b27f7cc29e35390e
 VENDOR := static/vendor
 MERMAID_STAMP := $(VENDOR)/.mermaid-$(MERMAID_VERSION)
 
-.PHONY: run setup vendor ask-setup demo clean
+.PHONY: run setup vendor ask-setup demo check clean
 
 run: setup
 	$(PY) server.py --host $(HOST) --port $(PORT)
@@ -27,6 +27,10 @@ $(MERMAID_STAMP):
 	mv $(VENDOR)/mermaid.min.js.tmp $(VENDOR)/mermaid.min.js
 	@rm -f $(VENDOR)/.mermaid-*
 	@touch $@
+
+# The smoke test: a throwaway server driven through awd.py (CI runs it too).
+check: $(VENV)/.installed
+	$(PY) tests/smoke.py
 
 $(VENV)/.installed: requirements.txt
 	python3 -m venv $(VENV)

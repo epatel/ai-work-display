@@ -1,3 +1,11 @@
+[![CI](https://github.com/epatel/ai-work-display/actions/workflows/ci.yml/badge.svg)](https://github.com/epatel/ai-work-display/actions/workflows/ci.yml)
+[![Audit](https://github.com/epatel/ai-work-display/actions/workflows/audit.yml/badge.svg)](https://github.com/epatel/ai-work-display/actions/workflows/audit.yml)
+[![Release](https://img.shields.io/github/v/release/epatel/ai-work-display)](https://github.com/epatel/ai-work-display/releases/latest)
+[![Code health](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/epatel/ai-work-display/badges/aihealth.json)](https://github.com/epatel/ai-work-display/actions/workflows/health.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/epatel/ai-work-display/badge)](https://scorecard.dev/viewer/?uri=github.com/epatel/ai-work-display)
+
+<a href="https://claude.ai"><img src="made-with-claude.png" height="32" alt="Made with Claude"></a>
+
 # Agent Work Display
 
 A live web page that shows what coding agents are doing: their plan (tasks and
@@ -26,6 +34,7 @@ flowchart LR
 make run            # creates .venv, installs aiohttp, serves http://127.0.0.1:8765/
 make demo           # in another terminal: a fake agent works through a plan
 make run PORT=9009  # another port (then: make demo PORT=9009, and AWD_URL=http://127.0.0.1:9009 for agents)
+make check          # smoke test: a throwaway server driven through awd.py (CI runs it)
 make tools          # ast status (agent tools); make tools_update runs ast update
 ```
 
@@ -150,3 +159,9 @@ if exactly one is open.
 - `awd.py`: the command-line client for agents
 - `AGENT_PROMPT.md`: the template for agent instructions (`{{AWD}}`, `{{AGENT_NOTE}}`), served at `/instructions`
 - `demo.sh`: a simulated agent
+- `tests/smoke.py`: the smoke test (`make check`)
+- `.github/workflows/`: CI, dependency audit, code health badge and OpenSSF Scorecard
+
+## License
+
+MIT, see [LICENSE](LICENSE).

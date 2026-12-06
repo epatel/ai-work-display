@@ -1,0 +1,118 @@
+"""Smoke test: start a server on a free port with a throwaway state file and drive the
+agent protocol through awd.py, the way an agent does. Standard library only.
+
+    python tests/smoke.py            # uses the python running it for both server and awd
+    make check
+"""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PY = sys.executable
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def get(url: str):
+    with urllib.request.urlopen(url, timeout=5) as r:
+        body = r.read().decode()
+        return json.loads(body) if r.headers.get_content_type() == "application/json" else body
+
+
+def post(url: str, data: dict):
+    req = urllib.request.Request(url, json.dumps(data).encode(), {"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return json.loads(r.read())
+
+
+def wait_until_up(base: str, server: subprocess.Popen) -> None:
+    for _ in range(100):
+        if server.poll() is not None:
+            sys.exit(f"server exited early with code {server.returncode}")
+        try:
+            get(base + "/api/agents")
+            return
+        except OSError:
+            time.sleep(0.1)
+    sys.exit("server did not start")
+
+
+def check(cond: bool, what: str) -> None:
+    if not cond:
+        sys.exit(f"FAIL: {what}")
+    print(f"ok  {what}")
+
+
+def run(tmp: str) -> None:
+    port = free_port()
+    base = f"http://127.0.0.1:{port}"
+    server = subprocess.Popen([PY, str(ROOT / "server.py"), "--port", str(port), "--state", f"{tmp}/state.json"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        wait_until_up(base, server)
+        protocol(base, tmp)
+    finally:
+        server.terminate()
+        server.wait(10)
+
+
+def protocol(base: str, tmp: str) -> None:
+    def awd(*args: str, session: str = "s1") -> str:
+        r = subprocess.run([PY, str(ROOT / "awd.py"), "--url", base, "--agent", "smoke", "--session", session, *args],
+                           capture_output=True, text=True, timeout=30)
+        if r.returncode != 0:
+            sys.exit(f"FAIL: awd {' '.join(args)} exited {r.returncode}: {r.stderr.strip()}")
+        return r.stdout
+
+    instructions = get(base + "/instructions")
+    check("--session" in instructions and base in instructions, "/instructions has the awd command and a session")
+    check(get(base + "/").lstrip().lower().startswith("<!doctype html"), "the page is served")
+
+    awd("plan", "--goal", "Smoke", "Read", "Write", "Test")
+    awd("start", "1")
+    awd("done", "1", "-m", "read it")
+    awd("log", "a **markdown** line")
+    agent = get(base + "/api/agents/smoke")
+    tasks = agent["tasks"]
+    check([t["status"] for t in tasks] == ["done", "pending", "pending"], "plan, start and done set task statuses")
+    check(tasks[0].get("note") == "read it", "done -m keeps the note")
+    check(any(e.get("message") == "a **markdown** line" for e in agent["events"]), "log reaches the activity")
+
+    other = subprocess.run([PY, str(ROOT / "awd.py"), "--url", base, "--agent", "smoke", "--session", "s2", "log", "x"],
+                           capture_output=True, text=True, timeout=30)
+    check(other.returncode != 0, "another session cannot take a live agent's name (409)")
+
+    post(base + "/api/agents/smoke/feedback", {"text": "hello from the page"})
+    check("hello from the page" in awd("feedback"), "awd feedback prints a page message")
+    check("hello from the page" not in awd("feedback"), "a printed message counts as read")
+
+    Path(tmp, "note.txt").write_text("attached text")
+    awd("attach", str(Path(tmp, "note.txt")), "-m", "a file")
+    media = get(base + "/api/agents/smoke")["attachments"][0]
+    check(get(f"{base}/media/{media['id']}") == "attached text", "attach stores a file served at /media/ID")
+
+    awd("state", "done", "finished")
+    check(get(base + "/api/agents/smoke")["state"] == "done", "state sets the agent state")
+
+
+def main() -> None:
+    os.chdir(ROOT)
+    with tempfile.TemporaryDirectory(prefix="awd-smoke-") as tmp:
+        run(tmp)
+    print("smoke test passed")
+
+
+if __name__ == "__main__":
+    main()
