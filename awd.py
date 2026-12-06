@@ -19,6 +19,8 @@ Examples:
   awd.py log "Tests are slow, running only unit tests" --level warn
   awd.py ask "Commit and push?" --options "Yes" "Commit only" "No"
   awd.py ask "Use approach A or B?" --options A B --wait 300
+  awd.py attach static/favicon.svg -m "New favicon" --task 2
+  awd.py log - < diagram.md             # multi-line text; ```mermaid blocks render as diagrams
   awd.py feedback
   awd.py state done "All finished"
 
@@ -28,6 +30,7 @@ Every call prints "ok", and a NOTE when the person has sent messages you have no
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import sys
@@ -53,6 +56,11 @@ def call(method: str, path: str, data: dict | None = None, timeout: float = 30) 
         sys.exit(f"awd: {method} {path} -> {e.code}: {detail}")
     except urllib.error.URLError as e:
         sys.exit(f"awd: cannot reach {url}: {e.reason} (is the server running?)")
+
+
+def text_arg(value):
+    """'-' reads the text from stdin, for multi-line notes such as mermaid diagrams."""
+    return sys.stdin.read().rstrip("\n") if value == "-" else value
 
 
 def clock(ts: float) -> str:
@@ -103,7 +111,7 @@ def cmd_add(a, base):
 def cmd_status(a, base):
     data = {"status": a.status, "earlier": a.earlier}
     if a.note is not None:
-        data["note"] = a.note
+        data["note"] = text_arg(a.note)
     r = {}
     for tid in a.ids:
         r = call("PATCH", task_path(base, tid), data)
@@ -111,11 +119,11 @@ def cmd_status(a, base):
 
 
 def cmd_note(a, base):
-    report(call("PATCH", task_path(base, a.id), {"note": a.note}))
+    report(call("PATCH", task_path(base, a.id), {"note": text_arg(a.note)}))
 
 
 def cmd_log(a, base):
-    report(call("POST", base + "/log", {"message": a.message, "level": a.level, "task": a.task}))
+    report(call("POST", base + "/log", {"message": text_arg(a.message), "level": a.level, "task": a.task}))
 
 
 def cmd_state(a, base):
@@ -141,6 +149,20 @@ def cmd_feedback(a, base):
 
 def cmd_show(a, base):
     print(json.dumps(call("GET", base), indent=2))
+
+
+def cmd_attach(a, base):
+    r = {}
+    for path in a.files:
+        try:
+            with open(path, "rb") as f:
+                data = base64.b64encode(f.read()).decode()
+        except OSError as e:
+            sys.exit(f"awd: cannot read {path}: {e.strerror}")
+        r = call("POST", base + "/attachments", {"name": os.path.basename(path), "data": data,
+                                                 "caption": text_arg(a.note) if a.note else "", "task": a.task})
+        print(f"{path}: {SERVER.rstrip('/')}{r['url']}")
+    report(r)
 
 
 def cmd_remove(a, base):
@@ -172,7 +194,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name, status in STATUS_COMMANDS:
         s = sub.add_parser(name, help=f"mark one or more tasks {status}")
         s.add_argument("ids", nargs="+", metavar="id")
-        s.add_argument("-m", "--note", help="short note shown under the task")
+        s.add_argument("-m", "--note", help="short note shown under the task ('-' reads stdin)")
         s.add_argument("--earlier", action="store_true", help="it happened before reporting started (no times)")
         s.set_defaults(func=cmd_status, status=status)
 
@@ -181,8 +203,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("note")
     s.set_defaults(func=cmd_note)
 
-    s = sub.add_parser("log", help="add an activity line")
-    s.add_argument("message")
+    s = sub.add_parser("log", help="add an activity line (markdown code blocks and mermaid diagrams render)")
+    s.add_argument("message", help="the text, or '-' to read it from stdin")
     s.add_argument("--level", default="info", choices=["info", "success", "warn", "error", "question"])
     s.add_argument("--task")
     s.set_defaults(func=cmd_log)
@@ -203,6 +225,12 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("feedback", help="read messages the user sent from the page")
     s.add_argument("--wait", type=float, default=0, help="long-poll up to N seconds")
     s.set_defaults(func=cmd_feedback)
+
+    s = sub.add_parser("attach", help="show files on the page: images preview, text shows its start")
+    s.add_argument("files", nargs="+", metavar="file")
+    s.add_argument("-m", "--note", help="caption ('-' reads stdin)")
+    s.add_argument("--task", help="task id the files belong to")
+    s.set_defaults(func=cmd_attach)
 
     sub.add_parser("show", help="print the agent's state as JSON").set_defaults(func=cmd_show)
     sub.add_parser("remove", help="remove the agent's tab").set_defaults(func=cmd_remove)

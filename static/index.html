@@ -74,7 +74,30 @@
   .task .icon { font: 13px var(--mono); text-align: center; line-height: 20px; }
   .task .title { line-height: 20px; }
   .task .id { font: 11px var(--mono); color: var(--faint); margin-right: 6px; }
-  .task .note { grid-column: 2 / -1; font-size: 12.5px; color: var(--dim); margin-top: -2px; white-space: pre-wrap; }
+  .task .note { grid-column: 2 / -1; font-size: 12.5px; color: var(--dim); margin-top: -2px; white-space: pre-wrap; min-width: 0; }
+  .rich code { font: 12px var(--mono); background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
+  .rich pre { margin: 6px 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+              overflow-x: auto; white-space: pre; font: 12px/1.45 var(--mono); color: var(--text); }
+  .rich pre code { background: none; padding: 0; }
+  .diagram { margin: 6px 0; padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+             overflow-x: auto; white-space: normal; text-align: center; }
+  .diagram svg { max-width: 100%; height: auto; }
+  .diagram.loading { color: var(--faint); font: 11px var(--mono); }
+  .att { margin-top: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); overflow: hidden; white-space: normal; max-width: 420px; }
+  .att .att-head { display: flex; gap: 8px; align-items: baseline; padding: 5px 9px; font: 11.5px var(--mono); color: var(--dim); border-bottom: 1px solid var(--line); }
+  .att .att-head a { color: var(--blue); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .att .att-head a:hover { text-decoration: underline; }
+  .att .att-head .size { margin-left: auto; color: var(--faint); flex: none; }
+  .att img { display: block; max-width: 100%; max-height: 260px; margin: 0 auto; }
+  .att .img-wrap { display: block; padding: 10px;
+    background: repeating-conic-gradient(#22262b 0 25%, #1a1d21 0 50%) 0 0 / 16px 16px; }
+  .att pre { margin: 0; padding: 8px 10px; max-height: 220px; overflow: auto; font: 11.5px/1.45 var(--mono); color: var(--text); white-space: pre; }
+  .task .atts { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px 2px 2px; border: 1px solid var(--line); border-radius: 6px;
+          font: 11px var(--mono); color: var(--dim); text-decoration: none; background: var(--bg); }
+  .chip:hover { border-color: var(--blue); color: var(--text); }
+  .chip img { width: 22px; height: 22px; object-fit: contain; border-radius: 4px; background: #22262b; }
+  .chip .ph { width: 22px; height: 22px; display: grid; place-content: center; }
   .task .time { font: 11px var(--mono); color: var(--faint); line-height: 20px; }
   .s-pending .icon { color: var(--faint); }
   .s-in_progress { background: #5aa9ff12; }
@@ -167,7 +190,9 @@ let current = localStorage.getItem("awd-tab");
 let ws, retry = 500;
 const $ = (id) => document.getElementById(id);
 
-function esc(s) { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; }
+// Safe in text and in quoted attributes: escapes quotes too, not only < > &.
+const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]); }
 function clock(ts) { return new Date(ts * 1000).toLocaleTimeString([], { hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
 function dur(a, b) {
   const s = Math.max(0, Math.round((b ?? Date.now() / 1000) - a));
@@ -224,6 +249,89 @@ function setFavicon(attention) {
   $("favicon").href = "data:image/svg+xml," + encodeURIComponent(svg);
 }
 
+// ---- rich text: ``` code blocks, ```mermaid diagrams, `inline code`, **bold**
+const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+const diagramCache = new Map();   // source -> rendered SVG (or error HTML)
+let mermaidLib = null, diagramSeq = 0;
+
+function inline(text) {
+  return esc(text).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+}
+function rich(text) {
+  // split() with two capture groups gives [text, lang, code, text, lang, code, ..., text]
+  const parts = String(text ?? "").split(/```([\w-]*)\n([\s\S]*?)\n?```/g);
+  return parts.map((part, i) => {
+    if (i % 3 === 0) {
+      // drop the line breaks that only separate text from a block
+      if (i > 0) part = part.replace(/^\n/, "");
+      if (i < parts.length - 1) part = part.replace(/\n$/, "");
+      return inline(part);
+    }
+    if (i % 3 === 1) return "";
+    if (parts[i - 1] !== "mermaid") return `<pre><code>${esc(part)}</code></pre>`;
+    const svg = diagramCache.get(part);
+    return svg ? `<div class="diagram">${svg}</div>`
+      : `<div class="diagram loading" data-src="${esc(part)}">rendering diagram…</div>`;
+  }).join("");
+}
+async function renderDiagrams() {
+  const pending = [...document.querySelectorAll(".diagram.loading")];
+  if (!pending.length) return;
+  try {
+    if (!mermaidLib) {
+      mermaidLib = (await import(MERMAID_URL)).default;
+      mermaidLib.initialize({ startOnLoad: false, theme: "dark", securityLevel: "strict" });
+    }
+  } catch {
+    for (const el of pending) el.outerHTML = `<pre><code>${esc(el.dataset.src)}</code></pre>`;
+    return;
+  }
+  for (const src of new Set(pending.map((el) => el.dataset.src))) {
+    if (!diagramCache.has(src)) {
+      try { diagramCache.set(src, (await mermaidLib.render(`mmd-${++diagramSeq}`, src)).svg); }
+      catch (err) {
+        document.getElementById(`dmmd-${diagramSeq}`)?.remove();  // mermaid leaves its scratch element behind on errors
+        diagramCache.set(src, `<pre><code>${esc(src)}</code></pre><div class="hint">diagram error: ${esc(err.message || err)}</div>`);
+      }
+    }
+    document.querySelectorAll(".diagram.loading").forEach((el) => {
+      if (el.dataset.src === src) { el.classList.remove("loading"); el.innerHTML = diagramCache.get(src); }
+    });
+  }
+}
+
+// ---- attachments
+const isImage = (f) => f.mime.startsWith("image/");
+const isText = (f) => /^text\/|json|xml|javascript|yaml|toml|x-sh|x-python/.test(f.mime) && !isImage(f);
+const textCache = new Map();   // attachment id -> first part of the file
+function size(n) { return n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`; }
+function attachmentCard(f) {
+  const url = `/media/${encodeURIComponent(f.id)}`;
+  const head = `<div class="att-head"><a href="${url}" target="_blank" rel="noopener">${esc(f.name)}</a><span class="size">${size(f.size)}</span></div>`;
+  let body = "";
+  if (isImage(f)) body = `<a class="img-wrap" href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${esc(f.name)}" loading="lazy"></a>`;
+  else if (isText(f)) body = textCache.has(f.id) ? `<pre>${esc(textCache.get(f.id))}</pre>` : `<pre class="text-preview" data-aid="${esc(f.id)}">loading…</pre>`;
+  return `<div class="att">${head}${body}</div>`;
+}
+function chip(f) {
+  const url = `/media/${encodeURIComponent(f.id)}`;
+  const icon = isImage(f) ? `<img src="${url}" alt="">` : `<span class="ph">▣</span>`;
+  return `<a class="chip" href="${url}" target="_blank" rel="noopener" title="${esc(f.caption || f.name)}">${icon}${esc(f.name)}</a>`;
+}
+async function loadTextPreviews() {
+  for (const el of document.querySelectorAll(".text-preview")) {
+    const aid = el.dataset.aid;
+    if (!textCache.has(aid)) {
+      try {
+        const t = await (await fetch(`/media/${encodeURIComponent(aid)}`, { headers: { Range: "bytes=0-8191" } })).text();
+        const lines = t.split("\n");
+        textCache.set(aid, lines.slice(0, 40).join("\n") + (lines.length > 40 || t.length >= 8192 ? "\n…" : ""));
+      } catch { textCache.set(aid, "(could not load)"); }
+    }
+    document.querySelectorAll(`.text-preview[data-aid="${CSS.escape(aid)}"]`).forEach((p) => { p.classList.remove("text-preview"); p.textContent = textCache.get(aid); });
+  }
+}
+
 function renderAgent(a) {
   $("goal").textContent = a.goal;
   $("status-line").firstElementChild.className = `dot ${a.state}`;
@@ -243,13 +351,17 @@ function renderAgent(a) {
   $("progress-text").textContent = l.length ? `${counts.done || 0}/${l.length} done` : "";
 
   const byTask = {}; for (const q of open) if (q.task) byTask[q.task] = q;
-  $("tasks").innerHTML = a.tasks.length ? taskList(a.tasks, byTask) : `<li class="none">No tasks yet.</li>`;
+  const filesByTask = {};
+  for (const f of a.attachments || []) if (f.task) (filesByTask[f.task] ??= []).push(f);
+  $("tasks").innerHTML = a.tasks.length ? taskList(a.tasks, byTask, filesByTask) : `<li class="none">No tasks yet.</li>`;
 
   const sc = $("events-scroll"), atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
   const ctx = { questions: Object.fromEntries((a.questions || []).map((q) => [q.id, q])),
-                feedback: Object.fromEntries(a.feedback.map((f) => [f.id, f])) };
+                feedback: Object.fromEntries(a.feedback.map((f) => [f.id, f])),
+                files: Object.fromEntries((a.attachments || []).map((f) => [f.id, f])) };
   $("events").innerHTML = a.events.map((e) => eventRow(e, ctx)).join("");
   if (atBottom) sc.scrollTop = sc.scrollHeight;
+  Promise.all([renderDiagrams(), loadTextPreviews()]).then(() => { if (atBottom) sc.scrollTop = sc.scrollHeight; });
 
   const waiting = a.feedback.filter((f) => !f.delivered).length;
   $("pending-fb").textContent = waiting ? `${waiting} message(s) not yet read by the agent` : "";
@@ -277,7 +389,7 @@ function taskTime(t) {
   return FINAL.has(t.status) ? "earlier" : "";
 }
 
-function taskList(tasks, byTask) {
+function taskList(tasks, byTask, files) {
   return tasks.map((t) => {
     const time = taskTime(t);
     const live = t.status === "in_progress" && t.started ? ` data-started="${t.started}"` : "";
@@ -286,9 +398,10 @@ function taskList(tasks, byTask) {
       <span class="icon">${icon}</span>
       <span class="title"><span class="id">${esc(t.id)}</span>${esc(t.title)}</span>
       <span class="time"${live} title="${time === "earlier" ? "Done before reporting started" : ""}">${time}</span>
-      ${t.note ? `<span class="note">${esc(t.note)}</span>` : ""}
+      ${t.note ? `<span class="note rich">${rich(t.note)}</span>` : ""}
       ${byTask[t.id] ? questionBox(byTask[t.id], false) : ""}
-    </div>${t.subtasks.length ? `<ul class="tasks">${taskList(t.subtasks, byTask)}</ul>` : ""}</li>`;
+      ${files[t.id] ? `<div class="atts">${files[t.id].map(chip).join("")}</div>` : ""}
+    </div>${t.subtasks.length ? `<ul class="tasks">${taskList(t.subtasks, byTask, files)}</ul>` : ""}</li>`;
   }).join("");
 }
 
@@ -297,10 +410,10 @@ function eventRow(e, ctx) {
   let cls = "sys", mark = "·", text;
   switch (e.kind) {
     case "task": mark = ICON[e.status] || "·"; cls = { done: "success", failed: "error", blocked: "warn" }[e.status] || "sys";
-      text = `${ref}${esc(e.title)} → ${esc(e.status.replace("_", " "))}${e.message ? `\n${esc(e.message)}` : ""}`; break;
+      text = `${ref}${esc(e.title)} → ${esc(e.status.replace("_", " "))}${e.message ? `\n${rich(e.message)}` : ""}`; break;
     case "log": cls = e.level === "info" ? "" : e.level;
       mark = { info: "›", warn: "!", error: "✗", question: "?", success: "✓" }[e.level] || "›";
-      text = ref + esc(e.message);
+      text = ref + rich(e.message);
       if (e.qid && ctx.questions[e.qid]) {
         const q = ctx.questions[e.qid];
         text += q.answered ? `\n<span class="answered">→ ${esc(q.answer)}</span>`
@@ -318,10 +431,15 @@ function eventRow(e, ctx) {
     case "state": mark = "◆"; text = `state → ${esc(e.state)}${e.message ? ` — ${esc(e.message)}` : ""}`; break;
     case "added": mark = "+"; text = `${ref}added ${esc(e.title)}`; break;
     case "removed": mark = "−"; text = `${ref}removed ${esc(e.title)}`; break;
-    case "note": mark = "✎"; text = `${ref}${esc(e.message)}`; break;
+    case "attachment": {
+      mark = "▣";
+      const f = ctx.files[e.aid];
+      text = `${ref}${e.message ? rich(e.message) : ""}${f ? attachmentCard(f) : "(file removed)"}`; break;
+    }
+    case "note": mark = "✎"; text = `${ref}${rich(e.message)}`; break;
     default: text = esc(e.message);
   }
-  return `<div class="ev ${cls}"><span class="t">${clock(e.ts)}</span><span class="m">${mark}</span><span class="b">${text}</span></div>`;
+  return `<div class="ev ${cls}"><span class="t">${clock(e.ts)}</span><span class="m">${mark}</span><span class="b rich">${text}</span></div>`;
 }
 
 $("tabs").addEventListener("click", (e) => {

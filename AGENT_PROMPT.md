@@ -73,7 +73,25 @@ without reporting.
    awd log "Coverage dropped to 71%" --level warn
    ```
 
-5. **Read messages from the person.** Every `awd` call prints `ok`. When the person has
+5. **Show diagrams and files.** Notes and log lines render markdown code blocks, and
+   a ```` ```mermaid ```` block renders as a diagram. Pass `-` to read multi-line text
+   from stdin. Show files you made or changed that are worth seeing (images, SVGs,
+   generated reports, configs) with `attach`. Images preview on the page, and text
+   files show their first lines.
+
+   ````sh
+   awd log - <<'EOF'
+   How the request flows now:
+   ```mermaid
+   flowchart LR
+     Browser --> API --> Queue --> Worker
+   ```
+   EOF
+   awd attach static/favicon.svg -m "New favicon" --task 2
+   awd done 3 -m - < notes.md
+   ````
+
+6. **Read messages from the person.** Every `awd` call prints `ok`. When the person has
    sent messages you have not read, it also prints a `NOTE: ... unread message(s)` line.
    Then read them at once:
 
@@ -87,7 +105,7 @@ without reporting.
    the plan if it changes things. If the page and the chat disagree, ask. Acknowledge
    with `awd log "..."`.
 
-6. **When you need a decision, ask with ready-made answers.** The page shows each
+7. **When you need a decision, ask with ready-made answers.** The page shows each
    option as a button, so the person answers with one click (they can also type their
    own answer). Give 2–4 short options that cover the likely answers:
 
@@ -108,7 +126,7 @@ without reporting.
 
    If that prints `(no feedback)`, decide yourself if it is safe, or ask in your chat.
 
-7. **When you finish**, read any unread messages first, then set the final state:
+8. **When you finish**, read any unread messages first, then set the final state:
 
    ```sh
    awd state done "Login timeout fixed; all tests pass"

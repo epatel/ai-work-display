@@ -11,10 +11,15 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
+import binascii
+import codecs
 import json
+import mimetypes
 import os
 import shlex
 import time
+import urllib.parse
 import uuid
 from pathlib import Path
 
@@ -24,6 +29,10 @@ ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 DEFAULT_STATE = ROOT / "data" / "state.json"
 MAX_EVENTS = 1000
+MAX_ATTACHMENT = 10 * 1024 * 1024
+# Attached files are served under this policy: an attached SVG or HTML file cannot run
+# scripts or load anything on this origin, even when opened directly.
+MEDIA_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"
 STATUSES = {"pending", "in_progress", "done", "failed", "skipped", "blocked"}
 AGENT_STATES = {"working", "idle", "waiting", "done", "error"}
 
@@ -50,7 +59,14 @@ def migrate_1_to_2(data: dict) -> dict:
     return data
 
 
-MIGRATIONS = [migrate_0_to_1, migrate_1_to_2]
+def migrate_2_to_3(data: dict) -> dict:
+    """Version 3 adds attachments (files an agent shows to the person)."""
+    for agent in data.get("agents", {}).values():
+        agent.setdefault("attachments", [])
+    return data
+
+
+MIGRATIONS = [migrate_0_to_1, migrate_1_to_2, migrate_2_to_3]
 STATE_VERSION = len(MIGRATIONS)
 
 
@@ -82,6 +98,7 @@ class Store:
 
     def __init__(self, path: Path):
         self.path = path
+        self.media = path.parent / "media"
         self.agents: dict[str, dict] = {}
         self.clients: set[web.WebSocketResponse] = set()
         self.feedback_signals: dict[str, asyncio.Event] = {}
@@ -117,6 +134,7 @@ class Store:
                 "events": [],
                 "feedback": [],
                 "questions": [],
+                "attachments": [],
                 "created": now(),
                 "updated": now(),
             }
@@ -140,6 +158,22 @@ class Store:
                 await ws.send_str(text)
             except (ConnectionResetError, RuntimeError):
                 self.clients.discard(ws)
+
+    def remove_agent(self, name: str) -> bool:
+        agent = self.agents.pop(name, None)
+        if agent is None:
+            return False
+        for att in agent.get("attachments", []):
+            (self.media / att["id"]).unlink(missing_ok=True)
+        self.save()
+        return True
+
+    def find_attachment(self, aid: str) -> dict | None:
+        for agent in self.agents.values():
+            for att in agent.get("attachments", []):
+                if att["id"] == aid:
+                    return att
+        return None
 
     def signal(self, name: str) -> asyncio.Event:
         return self.feedback_signals.setdefault(name, asyncio.Event())
@@ -304,8 +338,7 @@ async def delete_agent(request):
     store = request.app["store"]
     name = request.match_info["name"]
     store.agent(name, create=False)
-    del store.agents[name]
-    store.save()
+    store.remove_agent(name)
     await store.broadcast({"type": "removed", "name": name})
     return web.json_response({"ok": True})
 
@@ -466,6 +499,69 @@ def open_questions(agent: dict) -> list[dict]:
     return [q for q in agent["questions"] if q["answered"] is None]
 
 
+@routes.post("/api/agents/{name}/attachments")
+async def post_attachment(request):
+    """Attach a file: {"name": "icon.svg", "data": "<base64>", "caption": "...", "task": "..."}"""
+    store = request.app["store"]
+    agent = store.agent(request.match_info["name"])
+    att, raw = parse_attachment(await body(request))
+    if att["task"] is not None:
+        find_task(agent, att["task"])
+    store.media.mkdir(parents=True, exist_ok=True)
+    (store.media / att["id"]).write_bytes(raw)
+    agent["attachments"].append(att)
+    store.event(agent, "attachment", att["caption"], aid=att["id"], task=att["task"])
+    await store.changed(agent)
+    return ok(agent, id=att["id"], url=f"/media/{att['id']}")
+
+
+def guess_mime(name: str, raw: bytes) -> str:
+    """By extension; a file without one (Makefile, LICENSE) is text if it decodes as UTF-8."""
+    mime = mimetypes.guess_type(name)[0]
+    if mime:
+        return mime
+    head = raw[:8192]
+    try:
+        # final=False: a character cut in half at the 8 KB mark is not an error
+        if b"\x00" not in head and codecs.getincrementaldecoder("utf-8")().decode(head, final=False) is not None:
+            return "text/plain"
+    except UnicodeDecodeError:
+        pass
+    return "application/octet-stream"
+
+
+def parse_attachment(data: dict) -> tuple[dict, bytes]:
+    name = Path(str(data.get("name", ""))).name
+    if not name:
+        raise BadRequest("name is required")
+    try:
+        raw = base64.b64decode(str(data.get("data", "")), validate=True)
+    except (binascii.Error, ValueError):
+        raise BadRequest("data must be base64")
+    if len(raw) > MAX_ATTACHMENT:
+        raise BadRequest(f"file is larger than {MAX_ATTACHMENT // (1024 * 1024)} MB")
+    task = data.get("task")
+    att = {"id": uuid.uuid4().hex[:12], "ts": now(), "name": name, "size": len(raw),
+           "mime": guess_mime(name, raw),
+           "caption": str(data.get("caption") or ""), "task": None if task is None else str(task)}
+    return att, raw
+
+
+@routes.get("/media/{aid}")
+async def get_media(request):
+    store = request.app["store"]
+    att = store.find_attachment(request.match_info["aid"])
+    path = store.media / request.match_info["aid"]
+    if not att or not path.exists():
+        raise web.HTTPNotFound()
+    return web.FileResponse(path, headers={
+        "Content-Type": att["mime"],
+        "Content-Disposition": f"inline; filename*=UTF-8''{urllib.parse.quote(att['name'])}",
+        "Content-Security-Policy": MEDIA_CSP,
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
 @routes.get("/api/agents/{name}/feedback")
 async def get_feedback(request):
     """Return undelivered user messages and mark them delivered.
@@ -575,8 +671,7 @@ async def websocket(request):
                     await add_feedback(store, str(data["agent"]), str(data.get("text", "")), data.get("reply_to"))
                 elif data.get("type") == "delete":
                     name = str(data["agent"])
-                    if store.agents.pop(name, None) is not None:
-                        store.save()
+                    if store.remove_agent(name):
                         await store.broadcast({"type": "removed", "name": name})
             except (json.JSONDecodeError, KeyError, web.HTTPException) as e:
                 await ws.send_json({"type": "error", "error": str(e)})
@@ -586,7 +681,7 @@ async def websocket(request):
 
 
 def make_app(state_path: Path) -> web.Application:
-    app = web.Application()
+    app = web.Application(client_max_size=MAX_ATTACHMENT * 2)  # base64 is ~4/3 the size
     app["store"] = Store(state_path)
     app.add_routes(routes)
     app.router.add_static("/static", STATIC)

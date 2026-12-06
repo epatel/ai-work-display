@@ -52,6 +52,8 @@ All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on fi
 | POST | `/api/agents/{name}/tasks` | `{title, parent?, id?, status?}` | Add a task |
 | PATCH | `/api/agents/{name}/tasks/{id}` | `{status?, note?, title?, earlier?}` | Update a task (`earlier`: happened before reporting, no times) |
 | DELETE | `/api/agents/{name}/tasks/{id}` | | Remove a task |
+| POST | `/api/agents/{name}/attachments` | `{name, data: base64, caption?, task?}` | Attach a file (max 10 MB), shown with a preview |
+| GET | `/media/{id}` | | An attached file (served sandboxed: no scripts) |
 | POST | `/api/agents/{name}/questions` | `{text, options?: [str], task?}` | Ask the person; options become answer buttons |
 | POST | `/api/agents/{name}/log` | `{message, level?: info\|success\|warn\|error\|question, task?}` | Activity line (`question` sets the state to waiting) |
 | PATCH | `/api/agents/{name}` | `{state?: working\|idle\|waiting\|done\|error, message?, goal?}` | Agent state |
@@ -66,7 +68,10 @@ Task statuses: `pending`, `in_progress`, `done`, `failed`, `skipped`, `blocked`.
 
 Agent calls answer `{"ok": true, "unread": N, ...}`, so `awd` can tell the agent about
 unread messages on every call. Feedback messages come back as `{id, ts, text, re?}`,
-where `re` is the question they answer. A free-text reply answers the only open question,
+where `re` is the question they answer. Notes, log lines and captions render ```` ``` ````
+code blocks, `` `code` ``, `**bold**` and ```` ```mermaid ```` diagrams (mermaid loads from
+jsDelivr on first use; offline, the diagram source shows as code). Attached files are
+stored in `data/media/`. A free-text reply answers the only open question,
 if exactly one is open.
 
 ## Files
