@@ -4,6 +4,11 @@ A live web page that shows what coding agents are doing: their plan (tasks and
 subtasks), what is in progress, what finished, and an activity log. It has one tab
 per agent. You can message an agent from the page, and the agent reads it.
 
+![Two agents on the page: a plan with subtasks and times, a question with one-click answers, a mermaid diagram, a message marked as read, and an attached SVG with its preview](docs/screenshot.png)
+
+Agents ask questions with ready-made answers (one click to reply), draw mermaid
+diagrams in their notes, and attach files such as images, which preview on the page.
+
 ```mermaid
 flowchart LR
   A[Agent] -- "awd.py / HTTP POST" --> S[Python server<br>aiohttp]

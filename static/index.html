@@ -187,7 +187,7 @@ const ICON = { pending: "○", in_progress: "◐", done: "✓", failed: "✗", s
 const COLOR = { done: "var(--green)", in_progress: "var(--blue)", failed: "var(--red)", blocked: "var(--amber)", skipped: "var(--faint)" };
 let agents = {};
 let current = localStorage.getItem("awd-tab");
-let ws, retry = 500;
+let ws, retry = 500, stickToBottom = true;
 const $ = (id) => document.getElementById(id);
 
 // Safe in text and in quoted attributes: escapes quotes too, not only < > &.
@@ -208,7 +208,7 @@ function connect() {
   ws.onclose = () => { setConn(false); setTimeout(connect, retry = Math.min(retry * 2, 8000)); };
   ws.onmessage = (e) => {
     const msg = JSON.parse(e.data);
-    if (msg.type === "snapshot") agents = msg.agents;
+    if (msg.type === "snapshot") { agents = msg.agents; stickToBottom = true; }
     else if (msg.type === "agent") agents[msg.agent.name] = msg.agent;
     else if (msg.type === "removed") delete agents[msg.name];
     else if (msg.type === "error") console.warn(msg.error);
@@ -364,7 +364,9 @@ function renderAgent(a) {
   for (const f of a.attachments || []) if (f.task) (filesByTask[f.task] ??= []).push(f);
   $("tasks").innerHTML = a.tasks.length ? taskList(a.tasks, byTask, filesByTask) : `<li class="none">No tasks yet.</li>`;
 
-  const sc = $("events-scroll"), atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
+  // Follow the newest activity, unless the person scrolled up to read. A fresh load starts at the bottom.
+  const sc = $("events-scroll"), atBottom = stickToBottom || sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
+  stickToBottom = false;
   const ctx = { questions: Object.fromEntries((a.questions || []).map((q) => [q.id, q])),
                 feedback: Object.fromEntries(a.feedback.map((f) => [f.id, f])),
                 files: Object.fromEntries((a.attachments || []).map((f) => [f.id, f])) };
