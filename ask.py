@@ -112,6 +112,14 @@ def earlier_answers(agent: dict) -> list[str]:
     return [f"- Q: {clip(a['question'])}\n  A: {clip(a['answer'], 1200)}" for a in done]
 
 
+def earlier_plans(agent: dict) -> list[str]:
+    lines = []
+    for plan in agent.get("plans", []):
+        lines.append(f"### {plan.get('goal') or '(no goal)'} — ended {clock(plan.get('ended'))}")
+        lines += task_lines(plan.get("tasks", []))
+    return lines
+
+
 def context(agent: dict) -> str:
     """Everything the page knows about one agent, as compact text."""
     events = agent.get("events", [])
@@ -119,6 +127,7 @@ def context(agent: dict) -> str:
     return "\n\n".join([
         "\n".join(header(agent)),
         section("Tasks", task_lines(agent.get("tasks", []))),
+        section("Earlier plans (finished, oldest first)", earlier_plans(agent)),
         section("Questions the agent asked", [question_line(q) for q in agent.get("questions", [])]),
         section("Retrospectives", [clip(r.get("text"), 2000) for r in agent.get("retros", [])]),
         section("Files", files),

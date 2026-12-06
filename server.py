@@ -31,6 +31,8 @@ ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 DEFAULT_STATE = ROOT / "data" / "state.json"
 MAX_EVENTS = 1000
+MAX_PLANS = 20  # earlier plans kept per agent
+FINISHED = {"done", "skipped", "failed"}
 MAX_ATTACHMENT = 10 * 1024 * 1024
 # Each served set of instructions carries its own session token (awd sends it in this
 # header). An agent name belongs to the session that uses it, so two agents cannot
@@ -96,7 +98,15 @@ def migrate_5_to_6(data: dict) -> dict:
     return data
 
 
-MIGRATIONS = [migrate_0_to_1, migrate_1_to_2, migrate_2_to_3, migrate_3_to_4, migrate_4_to_5, migrate_5_to_6]
+def migrate_6_to_7(data: dict) -> dict:
+    """Version 7 keeps earlier plans: a finished plan moves to "plans" when a new one replaces it."""
+    for agent in data.get("agents", {}).values():
+        agent.setdefault("plans", [])
+    return data
+
+
+MIGRATIONS = [migrate_0_to_1, migrate_1_to_2, migrate_2_to_3, migrate_3_to_4, migrate_4_to_5, migrate_5_to_6,
+              migrate_6_to_7]
 STATE_VERSION = len(MIGRATIONS)
 
 
@@ -132,6 +142,10 @@ class Store:
         self.agents: dict[str, dict] = {}
         self.clients: set[web.WebSocketResponse] = set()
         self.feedback_signals: dict[str, asyncio.Event] = {}
+        self.watchers: dict[str, str] = {}  # agent name -> id of its current awd watch
+        # Live usage from Claude Code status lines (awd statusline). In memory only.
+        self.cwds: dict[str, tuple[str, float]] = {}  # agent name -> (folder of its awd calls, when)
+        self.usage: dict = {"limits": None, "contexts": {}}
         self.closing = False
         self.load()
 
@@ -172,6 +186,7 @@ class Store:
                 "attachments": [],
                 "retros": [],
                 "asks": [],
+                "plans": [],
                 "session": None,
                 "seen": now(),
                 "created": now(),
@@ -256,6 +271,26 @@ def find_task(agent: dict, tid: str) -> dict:
         if t["id"] == tid:
             return t
     raise web.HTTPNotFound(text=json.dumps({"error": f"no task {tid!r}"}), content_type="application/json")
+
+
+def leaves(tasks: list[dict]) -> list[dict]:
+    return [t for t in iter_tasks(tasks) if not t.get("subtasks")]
+
+
+def archive_finished_plan(agent: dict, new: list[dict]) -> bool:
+    """Move a finished plan to agent["plans"] when a plan for new work replaces it.
+
+    New work means different task titles: re-sending the same plan with updated
+    statuses keeps it in place. Returns True if the old plan was archived.
+    """
+    old = agent["tasks"]
+    finished = bool(old) and all(t["status"] in FINISHED for t in leaves(old))
+    titles = lambda tasks: [t["title"] for t in iter_tasks(tasks)]
+    if not finished or titles(old) == titles(new):
+        return False
+    agent["plans"].append({"goal": agent["goal"], "tasks": old, "ended": now()})
+    del agent["plans"][:-MAX_PLANS]
+    return True
 
 
 def merge_timestamps(old: list[dict], new: list[dict]) -> None:
@@ -397,13 +432,15 @@ async def put_plan(request):
     ids = [t["id"] for t in iter_tasks(tasks)]
     if len(ids) != len(set(ids)):
         raise BadRequest("task ids must be unique")
+    kept = archive_finished_plan(agent, tasks)
     merge_timestamps(agent["tasks"], tasks)
     agent["tasks"] = tasks
     if "goal" in data:
         agent["goal"] = str(data["goal"])
     if agent["state"] == "idle":
         agent["state"] = "working"
-    store.event(agent, "plan", str(data.get("message", "")) or f"plan with {len(ids)} tasks")
+    store.event(agent, "plan", str(data.get("message", "")) or
+                f"{'new ' if kept else ''}plan with {len(ids)} tasks" + (" (the finished one is under earlier plans)" if kept else ""))
     await store.changed(agent)
     return ok(agent, ids=ids)
 
@@ -558,6 +595,31 @@ async def post_retro(request):
     return ok(agent, id=rid)
 
 
+@routes.post("/api/usage")
+async def post_usage(request):
+    """Context and limit use from a Claude Code status line (awd statusline).
+
+    {"cwd", "project_dir", "model", "context": {used_percentage, ...}, "rate_limits": {five_hour, seven_day}}
+    The 5-hour and 7-day limits are the account's; the context belongs to the agent
+    whose awd calls run in the same folder (the most recently active one).
+    """
+    store = request.app["store"]
+    data = await body(request)
+    if data.get("rate_limits"):
+        store.usage["limits"] = {**data["rate_limits"], "ts": now()}
+    name = agent_in_folder(store, {data.get("cwd"), data.get("project_dir")} - {None})
+    context = data.get("context") or {}
+    if name and context.get("used_percentage") is not None:
+        store.usage["contexts"][name] = {**context, "model": data.get("model"), "ts": now()}
+    await store.broadcast({"type": "usage", "usage": store.usage})
+    return web.json_response({"ok": True, "agent": name})
+
+
+def agent_in_folder(store: Store, folders: set) -> str | None:
+    found = [(seen, name) for name, (cwd, seen) in store.cwds.items() if cwd in folders and name in store.agents]
+    return max(found)[1] if found else None
+
+
 @routes.post("/api/agents/{name}/asks")
 async def post_ask(request):
     """The person asks Claude about this agent's work: {"question": "..."}. Answers arrive over /ws."""
@@ -658,16 +720,34 @@ async def get_media(request):
 async def get_feedback(request):
     """Return undelivered user messages and mark them delivered.
 
-    ?wait=N  long-poll up to N seconds (max 600) for at least one message.
-    ?peek=1  return them without marking delivered.
+    ?wait=N   long-poll up to N seconds (max 600) for at least one message.
+    ?peek=1   return them without marking delivered; confirm with POST .../feedback/read
+              once they are shown, so a reader that dies in between loses nothing.
+    ?watch=1  this is the agent's `awd watch`: a newer watch for the same agent replaces
+              it, and it returns {"replaced": true}.
     """
     store = request.app["store"]
     name = request.match_info["name"]
     store.agent(name)
-    pending = await wait_for_feedback(store, name, parse_wait(request.query.get("wait", 0)))
+    watch_id = uuid.uuid4().hex if request.query.get("watch") in {"1", "true"} else None
+    pending = await wait_for_feedback(store, name, parse_wait(request.query.get("wait", 0)), watch_id)
+    if pending is None:
+        return web.json_response({"messages": [], "replaced": True})
     if pending and request.query.get("peek") not in {"1", "true"}:
         await mark_delivered(store, store.agent(name), pending)
     return web.json_response({"messages": [message_out(f) for f in pending]})
+
+
+@routes.post("/api/agents/{name}/feedback/read")
+async def confirm_feedback(request):
+    """Mark messages the agent has shown as read: {"ids": [...]}"""
+    store = request.app["store"]
+    agent = store.agent(request.match_info["name"], create=False)
+    ids = set((await body(request)).get("ids") or [])
+    shown = [f for f in agent["feedback"] if f["id"] in ids and not f["delivered"]]
+    if shown:
+        await mark_delivered(store, agent, shown)
+    return ok(agent)
 
 
 def message_out(f: dict) -> dict:
@@ -684,22 +764,45 @@ def parse_wait(value) -> float:
         raise BadRequest("wait must be a number")
 
 
-async def wait_for_feedback(store: Store, name: str, wait: float) -> list[dict]:
-    """Return undelivered messages, waiting up to `wait` seconds for the first one."""
+async def wait_for_feedback(store: Store, name: str, wait: float, watch_id: str | None = None) -> list[dict] | None:
+    """Return undelivered messages, waiting up to `wait` seconds for the first one.
+
+    With a watch_id, this is the agent's watch: it takes over from an older one (which
+    then returns None) and returns None itself if a newer one takes over.
+    """
+    if watch_id:
+        store.watchers[name] = watch_id
+        store.signal(name).set()  # wake the older watch so it sees it was replaced
+    try:
+        return await wait_loop(store, name, wait, watch_id)
+    finally:
+        if watch_id and store.watchers.get(name) == watch_id:
+            del store.watchers[name]
+
+
+def undelivered(store: Store, name: str) -> list[dict]:
+    # Re-read the agent each time: it may have been deleted and re-created while waiting.
+    return [f for f in store.agent(name)["feedback"] if not f["delivered"]]
+
+
+async def wait_loop(store: Store, name: str, wait: float, watch_id: str | None) -> list[dict] | None:
     deadline = time.monotonic() + wait
     while True:
-        # Re-read the agent each time: it may have been deleted and re-created while waiting.
-        pending = [f for f in store.agent(name)["feedback"] if not f["delivered"]]
-        remaining = deadline - time.monotonic()
-        stop_waiting = pending or remaining <= 0 or store.closing  # closing: the server is shutting down
-        if stop_waiting:
+        if watch_id and store.watchers.get(name) != watch_id:
+            return None  # a newer watch took over
+        pending, remaining = undelivered(store, name), deadline - time.monotonic()
+        done = remaining <= 0 or store.closing  # closing: the server is shutting down
+        if pending or done:
             return pending
-        signal = store.signal(name)
-        signal.clear()
-        try:
-            await asyncio.wait_for(signal.wait(), remaining)
-        except asyncio.TimeoutError:
-            pass
+        await sleep_until_signal(store.signal(name), remaining)
+
+
+async def sleep_until_signal(signal: asyncio.Event, timeout: float) -> None:
+    signal.clear()
+    try:
+        await asyncio.wait_for(signal.wait(), timeout)
+    except asyncio.TimeoutError:
+        pass
 
 
 async def mark_delivered(store: Store, agent: dict, pending: list[dict]) -> None:
@@ -753,7 +856,8 @@ async def websocket(request):
     ws = web.WebSocketResponse(heartbeat=30)
     await ws.prepare(request)
     store.clients.add(ws)
-    await ws.send_json({"type": "snapshot", "agents": store.agents, "features": {"ask": ask.AVAILABLE}})
+    await ws.send_json({"type": "snapshot", "agents": store.agents, "features": {"ask": ask.AVAILABLE},
+                        "usage": store.usage})
     try:
         async for msg in ws:
             if msg.type != WSMsgType.TEXT:
@@ -811,6 +915,15 @@ async def claim(store: Store, agent: dict, token: str) -> None:
 
 
 @web.middleware
+async def remember_cwd(request, handler):
+    """awd sends the folder it runs in; a status line from that folder is this agent's."""
+    cwd, name = request.headers.get("X-AWD-Cwd"), request.match_info.get("name")
+    if cwd and name:
+        request.app["store"].cwds[name] = (cwd, now())
+    return await handler(request)
+
+
+@web.middleware
 async def session_guard(request, handler):
     """Refuse an agent name that another live session uses; record who uses it."""
     call_info = guarded_call(request)
@@ -832,7 +945,7 @@ async def session_guard(request, handler):
 
 def make_app(state_path: Path) -> web.Application:
     app = web.Application(client_max_size=MAX_ATTACHMENT * 2,  # base64 is ~4/3 the size
-                          middlewares=[session_guard])
+                          middlewares=[remember_cwd, session_guard])
     app["store"] = Store(state_path)
     app["ask_tasks"] = set()
     app["ask_slots"] = asyncio.Semaphore(2)  # Claude Code processes at once

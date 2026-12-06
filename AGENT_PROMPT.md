@@ -149,8 +149,13 @@ without reporting.
 
    It waits, through server restarts, until the person sends a message, prints it as
    `USER ...` lines and exits. Then act on it, and start `awd watch` again when you
-   wait again. Run only one at a time. Without background commands, use
-   `awd feedback` at natural breaks instead.
+   wait again. Without background commands, use `awd feedback` at natural breaks
+   instead.
+
+   Only one `awd watch` runs per agent: starting a new one stops the old one, which
+   exits printing `(stopped: a newer awd watch for this agent took over)`. That is
+   expected and carries no message. A message counts as read only after `awd` has
+   printed it, so none is lost if a command dies; it may then show a second time.
 
 8. **When you finish**, read any unread messages first, then set the final state:
 

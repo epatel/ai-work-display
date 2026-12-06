@@ -24,6 +24,7 @@ Examples:
   awd.py feedback
   awd.py watch                          # in the background: exits with the next message
   awd.py retro - < retro.md             # when asked: how the work went, and feedback
+  awd.py statusline [--then CMD]        # as Claude Code's statusLine: limits on the page
   awd.py state done "All finished"
 
 Every call prints "ok", and a NOTE when the person has sent messages you have not read.
@@ -35,6 +36,7 @@ import argparse
 import base64
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
@@ -49,15 +51,16 @@ SESSION = os.environ.get("AWD_SESSION", "")
 class AwdError(Exception):
     """A failed call. unreachable=True when the server could not be reached at all."""
 
-    def __init__(self, message: str, unreachable: bool = False):
+    def __init__(self, message: str, unreachable: bool = False, status: int = 0):
         super().__init__(message)
         self.unreachable = unreachable
+        self.status = status
 
 
 def call(method: str, path: str, data: dict | None = None, timeout: float = 30) -> dict:
     url = SERVER.rstrip("/") + path
     payload = json.dumps(data).encode() if data is not None else None
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json", "X-AWD-Cwd": os.getcwd()}  # matches the status line's folder
     if SESSION:
         headers["X-AWD-Session"] = SESSION
     req = urllib.request.Request(url, data=payload, method=method, headers=headers)
@@ -70,7 +73,8 @@ def call(method: str, path: str, data: dict | None = None, timeout: float = 30) 
             detail = json.loads(detail)["error"]
         except (ValueError, KeyError, TypeError):
             pass
-        raise AwdError(f"awd: {detail}" if e.code == 409 else f"awd: {method} {path} -> {e.code}: {detail}")
+        raise AwdError(f"awd: {detail}" if e.code == 409 else f"awd: {method} {path} -> {e.code}: {detail}",
+                       status=e.code)
     except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
         raise AwdError(f"awd: cannot reach {url}: {getattr(e, 'reason', e)} (is the server running?)", unreachable=True)
 
@@ -92,14 +96,28 @@ def report(result: dict) -> None:
         print(f"NOTE: {n} unread message(s) from the person. Read them now with: awd feedback")
 
 
-def print_messages(result: dict) -> int:
+def print_messages(result: dict, base: str) -> int:
+    """Print the messages, then confirm them: only confirmed messages count as read, so
+    if this process dies before printing, the next awd call gets them again."""
     msgs = result.get("messages", [])
     for m in msgs:
         re = f' (re: "{m["re"]}")' if m.get("re") else ""
         print(f"USER {clock(m['ts'])}{re}: {m['text']}")
     if not msgs:
         print("(no feedback)")
+        return 0
+    sys.stdout.flush()
+    confirm(base, [m["id"] for m in msgs])
     return 0
+
+
+def confirm(base: str, ids: list) -> None:
+    try:
+        call("POST", base + "/feedback/read", {"ids": ids})
+    except AwdError as e:
+        if e.status == 404 and "no agent" not in str(e):  # a server from before confirmations
+            call("GET", base + "/feedback")              # marks them read the old way
+        # otherwise not confirmed: they come again with the next call, better than lost
 
 
 def task_path(base: str, tid: str) -> str:
@@ -147,8 +165,9 @@ def cmd_state(a, base):
     report(call("PATCH", base, {"state": a.state, "message": a.message}))
 
 
-def wait_feedback(base, wait):
-    return call("GET", f"{base}/feedback?wait={wait}", timeout=wait + 15)
+def wait_feedback(base, wait, watch=False):
+    query = f"wait={wait}&peek=1" + ("&watch=1" if watch else "")
+    return call("GET", f"{base}/feedback?{query}", timeout=wait + 15)
 
 
 def cmd_ask(a, base):
@@ -157,11 +176,11 @@ def cmd_ask(a, base):
         report(r)
         print("The question is on the page. The answer arrives with your next awd call.")
         return 0
-    return print_messages(wait_feedback(base, a.wait))
+    return print_messages(wait_feedback(base, a.wait), base)
 
 
 def cmd_feedback(a, base):
-    return print_messages(wait_feedback(base, a.wait))
+    return print_messages(wait_feedback(base, a.wait), base)
 
 
 def cmd_watch(a, base):
@@ -171,20 +190,66 @@ def cmd_watch(a, base):
     while deadline is None or time.monotonic() < deadline:
         wait = 600 if deadline is None else max(1, min(600, deadline - time.monotonic()))
         try:
-            r = wait_feedback(base, wait)
+            r = wait_feedback(base, wait, watch=True)
         except AwdError as e:
             if not e.unreachable:
                 raise
             time.sleep(10)  # server down or restarting: try again
             continue
+        if r.get("replaced"):
+            print("(stopped: a newer awd watch for this agent took over)")
+            return 3
         if r.get("messages"):
-            return print_messages(r)
+            return print_messages(r, base)
     print("(no feedback)")
     return 0
 
 
 def cmd_retro(a, base):
     report(call("POST", base + "/retros", {"text": text_arg(a.text)}))
+
+
+def usage_of(status: dict) -> dict:
+    """The parts of Claude Code's status line JSON the page shows."""
+    ctx = status.get("context_window") or {}
+    workspace = status.get("workspace") or {}
+    return {
+        "session_id": status.get("session_id"),
+        "cwd": workspace.get("current_dir") or status.get("cwd"),
+        "project_dir": workspace.get("project_dir"),
+        "model": (status.get("model") or {}).get("display_name"),
+        "context": {k: ctx.get(k) for k in ("used_percentage", "total_input_tokens", "context_window_size")},
+        "rate_limits": status.get("rate_limits") or {},
+    }
+
+
+def short_status(usage: dict) -> str:
+    limits = usage["rate_limits"]
+    parts = [f"ctx {usage['context']['used_percentage']:.0f}%"] if usage["context"].get("used_percentage") is not None else []
+    parts += [f"{label} {limits[key]['used_percentage']:.0f}%" for key, label in (("five_hour", "5h"), ("seven_day", "7d"))
+              if (limits.get(key) or {}).get("used_percentage") is not None]
+    return " · ".join(parts)
+
+
+def cmd_statusline(a, base):
+    """Claude Code status line: send context and limit use to the page, then print a
+    status line (yours, with --then, or a short one). Never fails the status line."""
+    raw = sys.stdin.read()
+    try:
+        usage = usage_of(json.loads(raw or "{}"))
+    except ValueError:
+        usage = None
+    if usage:
+        try:
+            call("POST", "/api/usage", usage, timeout=1.5)
+        except AwdError:
+            pass  # the page is not running: the status line still shows
+    if a.then:
+        out = subprocess.run(a.then, shell=True, input=raw, capture_output=True, text=True).stdout
+        print(out, end="")
+    elif usage:
+        print(short_status(usage))
+    return 0
 
 
 def cmd_show(a, base):
@@ -281,6 +346,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--timeout", type=float, default=0, help="give up after N seconds (default: wait forever)")
     s.set_defaults(func=cmd_watch)
 
+    s = sub.add_parser("statusline", help="as Claude Code's status line: show context and 5h/7d limit use on the page")
+    s.add_argument("--then", metavar="CMD", help="your own status line command: gets the same input, its output is shown")
+    s.set_defaults(func=cmd_statusline, no_agent=True)
+
     sub.add_parser("show", help="print the agent's state as JSON").set_defaults(func=cmd_show)
     sub.add_parser("remove", help="remove the agent's tab").set_defaults(func=cmd_remove)
     return p
@@ -289,11 +358,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     p = build_parser()
     a = p.parse_args(argv)
-    if not a.agent:
+    if not a.agent and not getattr(a, "no_agent", False):
         p.error("set AWD_AGENT or pass --agent NAME")
     global SERVER, SESSION
     SERVER, SESSION = a.url, a.session
-    base = "/api/agents/" + urllib.parse.quote(a.agent, safe="")
+    base = "/api/agents/" + urllib.parse.quote(a.agent or "", safe="")
     try:
         return a.func(a, base) or 0
     except AwdError as e:

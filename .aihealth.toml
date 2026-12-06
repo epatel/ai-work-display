@@ -1,3 +1,8 @@
 [scan]
 # Copies installed by ast from shared repos: fix them upstream, not here.
 exclude = [".claude/skills/*", ".claude/scripts/*"]
+
+[weights]
+# State is plain JSON dicts and strings by design (one JSON file, sent as is over the
+# WebSocket), so this smell fires on every change and says nothing new: turned off.
+primitive_obsession = 0

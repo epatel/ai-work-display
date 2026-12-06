@@ -51,6 +51,28 @@ run background commands (Claude Code can) stays reachable from the page while it
 idle. `awd.py` needs only the Python standard library, not the venv, and it runs on
 the same machine as the server.
 
+## Limits at the top (optional)
+
+The header can show how much of your 5-hour and weekly limits is used, and how full
+the open tab's context window is. Claude Code hands these numbers to its status line
+command after every reply; `awd.py statusline` passes them on to the page. Set it as
+the status line in `~/.claude/settings.json` (use your port):
+
+```json
+{ "statusLine": { "type": "command",
+    "command": "python3 /path/to/awd.py --url http://127.0.0.1:8765 statusline" } }
+```
+
+Already have a status line? Keep it with `--then`: it gets the same input, and its
+output is what you see. `statusline --then "bash ~/.claude/statusline-command.sh"`
+
+- The 5-hour and weekly numbers are your account's; Claude Code reports them for
+  Pro, Max and Ultra plans.
+- The context meter belongs to the tab whose `awd` calls run in the same folder as the
+  Claude Code session (`awd` sends its folder with each call).
+- Nothing is stored: the numbers live in the server's memory and are dimmed when they
+  are over 15 minutes old. If the page is not running, the status line still works.
+
 ## Ask Claude about the progress (optional)
 
 Above the message box, **Ask Claude about the progress** sends a question about the
@@ -91,11 +113,13 @@ All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on fi
 | POST | `/api/agents/{name}/attachments` | `{name, data: base64, caption?, task?}` | Attach a file (max 10 MB), shown with a preview |
 | GET | `/media/{id}` | | An attached file (served sandboxed: no scripts) |
 | POST | `/api/agents/{name}/retros` | `{text}` | A retrospective (markdown), shown as a card with copy |
+| POST | `/api/usage` | status line fields | Context and 5h/7d limit use from `awd.py statusline` (kept in memory) |
 | POST | `/api/agents/{name}/asks` | `{question}` | (Page) Ask Claude about this agent's work; the answer arrives over `/ws`. 501 without the SDK |
 | POST | `/api/agents/{name}/questions` | `{text, options?: [str], task?}` | Ask the person; options become answer buttons |
 | POST | `/api/agents/{name}/log` | `{message, level?: info\|success\|warn\|error\|question, task?}` | Activity line (`question` sets the state to waiting) |
 | PATCH | `/api/agents/{name}` | `{state?: working\|idle\|waiting\|done\|error, message?, goal?}` | Agent state |
-| GET | `/api/agents/{name}/feedback` | `?wait=SECONDS&peek=1` | Read user messages; long-polls up to `wait` |
+| GET | `/api/agents/{name}/feedback` | `?wait=SECONDS&peek=1&watch=1` | Read user messages; long-polls up to `wait`. `peek`: leave them unread until confirmed. `watch`: the agent's watch; a newer one replaces it (`{"replaced": true}`) |
+| POST | `/api/agents/{name}/feedback/read` | `{ids}` | Confirm messages the agent has shown; only then do they count as read |
 | POST | `/api/agents/{name}/feedback` | `{text, reply_to?}` | Send a message to the agent (`reply_to`: question id) |
 | GET | `/api/agents`, `/api/agents/{name}` | | Current state |
 | DELETE | `/api/agents/{name}` | | Remove the tab |
@@ -118,6 +142,7 @@ if exactly one is open.
 
 - `server.py`: the HTTP and WebSocket server, which stores state in `data/state.json` (versioned for migrations)
 - `static/index.html`: the page, with no build step
+- `static/markdown.js`: `esc()` and the markdown renderer used by the page
 - `ask.py`: optional; answers questions about an agent's work with the Claude Agent SDK
 - `awd.py`: the command-line client for agents
 - `AGENT_PROMPT.md`: the template for agent instructions (`{{AWD}}`, `{{AGENT_NOTE}}`), served at `/instructions`
