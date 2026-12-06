@@ -8,6 +8,8 @@
 
 # Agent Work Display
 
+Website: **https://epatel.github.io/ai-work-display/**
+
 A live web page that shows what coding agents are doing: their plan (tasks and
 subtasks), what is in progress, what finished, and an activity log. It has one tab
 per agent. You can message an agent from the page, and the agent reads it.
