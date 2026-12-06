@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Work Display</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg" id="favicon">
 <style>
   :root {
     --bg: #101214; --panel: #171a1d; --panel2: #1e2226; --line: #2a2f35;
@@ -205,8 +206,22 @@ function render() {
     return `<button class="tab ${n === current ? "active" : ""} ${needsAttention(a) ? "attention" : ""}" data-name="${esc(n)}">
       <span class="dot ${a.state}"></span>${esc(n)}${l.length ? `<span class="count">${d}/${l.length}</span>` : ""}</button>`;
   }).join("");
-  document.title = (names.some((n) => needsAttention(agents[n])) ? "● " : "") + "Agent Work Display";
+  const attention = names.some((n) => needsAttention(agents[n]));
+  document.title = (attention ? "● " : "") + "Agent Work Display";
+  setFavicon(attention);
   if (has) renderAgent(agents[current]);
+}
+
+// The favicon gets an amber dot while any agent waits for you, so a background tab shows it.
+let faviconBase = null, faviconWanted = false, faviconShown = null;
+fetch("/static/favicon.svg").then((r) => r.text()).then((t) => { faviconBase = t; setFavicon(faviconWanted); });
+function setFavicon(attention) {
+  faviconWanted = attention;
+  if (faviconBase === null || faviconShown === attention) return;
+  faviconShown = attention;
+  const dot = '<circle cx="25" cy="7" r="6" fill="#f2b84b" stroke="#101214" stroke-width="2"/>';
+  const svg = attention ? faviconBase.replace("</svg>", dot + "</svg>") : faviconBase;
+  $("favicon").href = "data:image/svg+xml," + encodeURIComponent(svg);
 }
 
 function renderAgent(a) {

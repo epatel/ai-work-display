@@ -247,6 +247,11 @@ async def index(request):
     return web.FileResponse(STATIC / "index.html")
 
 
+@routes.get("/favicon.ico")
+async def favicon(request):
+    return web.FileResponse(STATIC / "favicon.svg", headers={"Content-Type": "image/svg+xml"})
+
+
 @routes.get("/instructions")
 async def instructions(request):
     """AGENT_PROMPT.md with this server's URL, the awd.py path and (?agent=) the name filled in."""
