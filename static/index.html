@@ -64,6 +64,7 @@
   .q .hint { font-size: 11.5px; color: var(--faint); margin-top: 6px; }
   .task .q { grid-column: 2 / -1; margin-top: 4px; padding: 6px 10px; font-size: 13px; }
   .answered { font-size: 12px; color: var(--violet); margin-top: 2px; }
+  .answered .via { color: var(--faint); }
   .read { font: 11px var(--mono); color: var(--faint); margin-left: 8px; }
   .read.unread { color: var(--amber); }
 
@@ -607,7 +608,7 @@ function eventRow(e, ctx) {
       text = ref + rich(e.message);
       if (e.qid && ctx.questions[e.qid]) {
         const q = ctx.questions[e.qid];
-        text += q.answered ? `<div class="answered">→ ${rich(q.answer)}</div>`
+        text += q.answered ? `<div class="answered">→ ${rich(q.answer)}${q.via === "chat" ? ' <span class="via">(in the chat)</span>' : ""}</div>`
           : q.options.length ? `<div class="opts">${q.options.map((o) => `<button class="opt" data-qid="${esc(q.id)}" data-text="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : "";
       }
       break;

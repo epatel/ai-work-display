@@ -129,7 +129,14 @@ without reporting.
    `--task` shows the question next to that task in the plan; mark the task `block`ed
    too if it cannot go on. `ask` returns at once: keep working on what does not depend
    on the answer, and the answer arrives with your next `awd` call (the `NOTE` line).
-   If you also asked in your chat, the first answer from either place counts.
+   If you also asked in your chat, the first answer from either place counts. When the
+   answer comes in your chat, close the page question at once, so its buttons go away
+   and a late click cannot send you a stale answer:
+
+   ```sh
+   awd answered "Commit only"        # --id ID when more than one question is open
+   ```
+
    Only when you can do nothing else, wait for the answer:
 
    ```sh

@@ -19,6 +19,7 @@ Examples:
   awd.py log "Tests are slow, running only unit tests" --level warn
   awd.py ask "Commit and push?" --options "Yes" "Commit only" "No"
   awd.py ask "Use approach A or B?" --options A B --wait 300
+  awd.py answered "Yes"                 # they answered in the chat: close the page question
   awd.py attach static/favicon.svg -m "New favicon" --task 2
   awd.py log - < diagram.md             # multi-line text; ```mermaid blocks render as diagrams
   awd.py feedback
@@ -174,9 +175,20 @@ def cmd_ask(a, base):
     r = call("POST", base + "/questions", {"text": a.question, "options": a.options, "task": a.task})
     if not a.wait:
         report(r)
+        print(f"question id: {r['id']}")
         print("The question is on the page. The answer arrives with your next awd call.")
+        print("If the person answers in your chat instead: awd answered \"<their answer>\"")
         return 0
     return print_messages(wait_feedback(base, a.wait), base)
+
+
+def cmd_answered(a, base):
+    """The person answered in the chat: close the page question so its buttons go away."""
+    data = {"text": text_arg(a.answer)}
+    if a.id:
+        data["id"] = a.id
+    report(call("POST", base + "/questions/answered", data))
+    return 0
 
 
 def cmd_feedback(a, base):
@@ -327,6 +339,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--wait", type=float, default=0,
                    help="block up to N seconds for the answer (default: return at once)")
     s.set_defaults(func=cmd_ask)
+
+    s = sub.add_parser("answered", help="the person answered a page question in your chat: close it")
+    s.add_argument("answer", help="their answer, as they gave it ('-' for stdin)")
+    s.add_argument("--id", help="question id (default: the only open question)")
+    s.set_defaults(func=cmd_answered)
 
     s = sub.add_parser("feedback", help="read messages the user sent from the page")
     s.add_argument("--wait", type=float, default=0, help="long-poll up to N seconds")

@@ -559,6 +559,28 @@ async def post_question(request):
     return ok(agent, id=qid)
 
 
+@routes.post("/api/agents/{name}/questions/answered")
+async def post_answered(request):
+    """The person answered elsewhere (the agent's chat): {"text": "...", "id": "..."}.
+
+    Closes the question without a message to deliver, so its buttons go away and a late
+    press cannot send a stale answer. Without id, it closes the only open question.
+    """
+    store = request.app["store"]
+    data = await body(request)
+    text = str(data.get("text", "")).strip()
+    if not text:
+        raise BadRequest("text is required")
+    agent = store.agent(request.match_info["name"])
+    question = answer_question(agent, data.get("id"))
+    if question is None:
+        raise BadRequest("give the question id: there is not exactly one open question")
+    question.update(answer=text, answered=now(), via="chat")
+    wake(agent)
+    await store.changed(agent)
+    return ok(agent, id=question["id"])
+
+
 def valid_option(o) -> bool:
     return isinstance(o, str) and bool(o.strip())
 

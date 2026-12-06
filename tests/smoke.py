@@ -128,6 +128,15 @@ def state_follows_activity(base: str, awd) -> None:
     check(state()[0] == "working", "answering the question clears waiting")
     awd("feedback")
 
+    out = awd("ask", "Rebase?", "--options", "Yes", "No")
+    check("question id:" in out, "ask prints the question id")
+    awd("answered", "Yes")
+    a = get(base + "/api/agents/smoke")
+    q = a["questions"][-1]
+    check(q["answered"] and q["answer"] == "Yes" and q.get("via") == "chat", "answered closes a question answered in the chat")
+    check(a["state"] == "working" and not any(not f["delivered"] for f in a["feedback"]),
+          "a chat answer clears waiting and leaves no message to deliver")
+
     awd("state", "idle", "Waiting for your next request")
     awd("start", "2")
     check(state()[0] == "working", "starting a task wakes an idle agent")
