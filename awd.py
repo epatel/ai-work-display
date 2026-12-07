@@ -64,6 +64,8 @@ def call(method: str, path: str, data: dict | None = None, timeout: float = 30) 
     headers = {"Content-Type": "application/json", "X-AWD-Cwd": os.getcwd()}  # matches the status line's folder
     if SESSION:
         headers["X-AWD-Session"] = SESSION
+    if os.environ.get("CLAUDE_CODE_SESSION_ID"):  # matches the status line's session_id
+        headers["X-AWD-Claude-Session"] = os.environ["CLAUDE_CODE_SESSION_ID"]
     req = urllib.request.Request(url, data=payload, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:

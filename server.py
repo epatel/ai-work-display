@@ -152,6 +152,7 @@ class Store:
         self.watchers: dict[str, str] = {}  # agent name -> id of its current awd watch
         # Live usage from Claude Code status lines (awd statusline). In memory only.
         self.cwds: dict[str, tuple[str, float]] = {}  # agent name -> (folder of its awd calls, when)
+        self.claude_sessions: dict[str, str] = {}  # agent name -> Claude Code session id of its awd calls
         self.usage: dict = {"limits": None, "contexts": {}}
         self.closing = False
         self.load()
@@ -650,15 +651,16 @@ async def post_retro(request):
 async def post_usage(request):
     """Context and limit use from a Claude Code status line (awd statusline).
 
-    {"cwd", "project_dir", "model", "context": {used_percentage, ...}, "rate_limits": {five_hour, seven_day}}
-    The 5-hour and 7-day limits are the account's; the context belongs to the agent
-    whose awd calls run in the same folder (the most recently active one).
+    {"session_id", "cwd", "project_dir", "model", "context": {used_percentage, ...}, "rate_limits": {...}}
+    The 5-hour and 7-day limits are the account's. The context belongs to the agent whose
+    awd calls come from the same Claude Code session; failing that, to the most recently
+    active agent in the same folder that has not told its session.
     """
     store = request.app["store"]
     data = await body(request)
     if data.get("rate_limits"):
         store.usage["limits"] = {**data["rate_limits"], "ts": now()}
-    name = agent_in_folder(store, {data.get("cwd"), data.get("project_dir")} - {None})
+    name = agent_of_status(store, data)
     context = data.get("context") or {}
     if name and context.get("used_percentage") is not None:
         store.usage["contexts"][name] = {**context, "model": data.get("model"), "ts": now()}
@@ -666,8 +668,24 @@ async def post_usage(request):
     return web.json_response({"ok": True, "agent": name})
 
 
-def agent_in_folder(store: Store, folders: set) -> str | None:
-    found = [(seen, name) for name, (cwd, seen) in store.cwds.items() if cwd in folders and name in store.agents]
+def agent_of_status(store: Store, data: dict) -> str | None:
+    """The agent a status line belongs to: by Claude Code session id, else by folder."""
+    return agent_of_session(store, data.get("session_id")) or agent_in_folder(store, data)
+
+
+def agent_of_session(store: Store, session: str | None) -> str | None:
+    if not session:
+        return None
+    named = [(store.cwds.get(name, ("", 0))[1], name) for name, sid in store.claude_sessions.items()
+             if sid == session and name in store.agents]
+    return max(named)[1] if named else None
+
+
+def agent_in_folder(store: Store, data: dict) -> str | None:
+    """Only agents that did not send a session id: the others are matched exactly."""
+    folders = {data.get("cwd"), data.get("project_dir")} - {None}
+    unmatched = set(store.agents) - set(store.claude_sessions)
+    found = [(seen, name) for name, (cwd, seen) in store.cwds.items() if cwd in folders and name in unmatched]
     return max(found)[1] if found else None
 
 
@@ -969,10 +987,14 @@ async def claim(store: Store, agent: dict, token: str) -> None:
 
 @web.middleware
 async def remember_cwd(request, handler):
-    """awd sends the folder it runs in; a status line from that folder is this agent's."""
+    """awd sends the folder it runs in and its Claude Code session id, if any: a status
+    line from that session (or, without one, from that folder) is this agent's."""
     cwd, name = request.headers.get("X-AWD-Cwd"), request.match_info.get("name")
     if cwd and name:
         request.app["store"].cwds[name] = (cwd, now())
+    claude_session = request.headers.get("X-AWD-Claude-Session")
+    if claude_session and name:
+        request.app["store"].claude_sessions[name] = claude_session
     return await handler(request)
 
 

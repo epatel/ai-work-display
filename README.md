@@ -82,8 +82,9 @@ output is what you see. `statusline --then "bash ~/.claude/statusline-command.sh
 - A tick on the 5h and 7d bars marks how much of the window has gone by, as the status
   line's pace marker does. Its color says where the current pace ends at the reset:
   green under 75%, amber under 100%, red under 120%, violet past that.
-- The context meter belongs to the tab whose `awd` calls run in the same folder as the
-  Claude Code session (`awd` sends its folder with each call).
+- The context meter belongs to the tab whose `awd` calls come from the same Claude Code
+  session (`awd` sends `CLAUDE_CODE_SESSION_ID` with each call). An agent that does not
+  send one is matched by folder instead.
 - Nothing is stored: the numbers live in the server's memory and are dimmed when they
   are over 15 minutes old. If the page is not running, the status line still works.
 

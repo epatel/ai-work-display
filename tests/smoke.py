@@ -104,9 +104,27 @@ def protocol(base: str, tmp: str) -> None:
     check(get(f"{base}/media/{media['id']}") == "attached text", "attach stores a file served at /media/ID")
 
     state_follows_activity(base, awd)
+    context_by_session(base)
 
     awd("state", "done", "finished")
     check(get(base + "/api/agents/smoke")["state"] == "done", "state sets the agent state")
+
+
+def context_by_session(base: str) -> None:
+    """Two Claude Code sessions in one folder: each context goes to its own agent."""
+    def awd_as(agent, claude_session):
+        env = {**os.environ, "CLAUDE_CODE_SESSION_ID": claude_session}
+        subprocess.run([PY, str(ROOT / "awd.py"), "--url", base, "--agent", agent, "--session", agent, "log", "hi"],
+                       env=env, check=True, capture_output=True, timeout=30)
+
+    awd_as("ctx-a", "claude-a")
+    awd_as("ctx-b", "claude-b")  # same folder, more recent
+    for sid, pct in (("claude-a", 91), ("claude-b", 24)):
+        r = post(base + "/api/usage", {"session_id": sid, "cwd": os.getcwd(), "context": {"used_percentage": pct}})
+        check(r["agent"] == {"claude-a": "ctx-a", "claude-b": "ctx-b"}[sid],
+              f"a status line from session {sid} goes to its own agent, not the last one in the folder")
+    for name in ("ctx-a", "ctx-b"):
+        urllib.request.urlopen(urllib.request.Request(f"{base}/api/agents/{name}", method="DELETE"), timeout=5)
 
 
 def state_follows_activity(base: str, awd) -> None:
