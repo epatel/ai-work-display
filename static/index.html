@@ -49,6 +49,12 @@
   #goal { font-size: 17px; font-weight: 600; margin: 4px 0 6px; }
   #goal:empty::before { content: "No goal set"; color: var(--faint); font-weight: 400; }
   #status-line { color: var(--dim); display: flex; gap: 8px; align-items: center; }
+  #detail { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; font: 11px var(--mono); }
+  #detail .d-label { color: var(--faint); margin-right: 4px; }
+  #detail button { background: none; border: 1px solid transparent; border-radius: 4px; color: var(--faint);
+                   font: inherit; padding: 1px 6px; cursor: pointer; }
+  #detail button:hover { color: var(--dim); }
+  #detail button[aria-checked="true"] { color: var(--text); border-color: var(--line); background: var(--bg); }
   #state-age { color: var(--faint); font: 11px var(--mono); }
   .progress { display: flex; align-items: center; gap: 10px; margin-top: 12px; font: 12px var(--mono); color: var(--dim); }
   .bar { flex: 1; height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; display: flex; }
@@ -255,7 +261,9 @@
         <button class="menu tab-action" id="ask-retro" title="Ask the agent to look back on this work and give feedback">ask for feedback</button>
         <button class="menu tab-action" id="remove" title="Remove this agent's tab">remove tab</button></div>
       <div id="goal"></div>
-      <div id="status-line"><span class="dot"></span><span id="state"></span><span id="state-age"></span></div>
+      <div id="status-line"><span class="dot"></span><span id="state"></span><span id="state-age"></span>
+        <span id="detail" role="radiogroup" aria-label="Detail" title="How much the agent reports, on this page and in its chat">
+          <span class="d-label">detail</span><button type="button" role="radio" data-detail="brief">brief</button><button type="button" role="radio" data-detail="normal">normal</button><button type="button" role="radio" data-detail="full">full</button></span></div>
       <div class="progress"><div class="bar" id="bar"></div><span id="progress-text"></span></div>
       <div id="question" hidden></div>
     </div>
@@ -503,6 +511,7 @@ function renderAgent(a) {
   $("goal").textContent = a.goal;
   $("status-line").firstElementChild.className = `dot ${esc(a.state)}`;
   stateAge(a.state_ts);
+  document.querySelectorAll("#detail button").forEach((b) => b.setAttribute("aria-checked", b.dataset.detail === (a.detail || "normal")));
   $("state").textContent = a.state + (a.message && a.state !== "waiting" ? ` — ${a.message}` : "");
   const open = (a.questions || []).filter((q) => !q.answered);
   const banner = open.filter((q) => !q.task);
@@ -694,6 +703,10 @@ $("fb-text").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("fb").requestSubmit(); }
 });
 $("fb-text").addEventListener("input", (e) => { e.target.style.height = ""; e.target.style.height = e.target.scrollHeight + "px"; });
+$("detail").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b || !current || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({ type: "detail", agent: current, detail: b.dataset.detail }));
+});
 $("remove").addEventListener("click", () => {
   if (current && ws.readyState === 1) ws.send(JSON.stringify({ type: "delete", agent: current }));
 });

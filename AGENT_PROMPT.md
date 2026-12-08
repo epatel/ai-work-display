@@ -22,6 +22,21 @@ from then on. Never reuse the command from another agent's instructions.
 If `awd` says it cannot reach the server, tell the person once and continue your work
 without reporting.
 
+## How much to report
+
+The person picks a detail level on the page. It is **{{DETAIL}}** now. When they change
+it you get a message such as `Detail: brief. ...`; follow the new level from then on,
+both on the page and in your chat replies:
+
+- **brief**: top-level tasks only (no subtasks), a log line only for decisions,
+  problems and the result, one line each. Keep chat replies short too.
+- **normal**: report as the rest of these instructions describe.
+- **full**: subtasks for each step; log findings, the commands you ran and what they
+  showed, and the reasons for your choices; diagrams where they help. Chat replies may
+  be fuller.
+
+At every level, keep task states accurate, ask your questions, and read messages.
+
 ## What to do
 
 1. **Before you start working**, post your plan. Use subtasks for steps of a bigger task.

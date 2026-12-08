@@ -112,8 +112,15 @@ def migrate_7_to_8(data: dict) -> dict:
     return data
 
 
+def migrate_8_to_9(data: dict) -> dict:
+    """Version 9 adds the detail level the person picks on the page: brief, normal or full."""
+    for agent in data.get("agents", {}).values():
+        agent.setdefault("detail", "normal")
+    return data
+
+
 MIGRATIONS = [migrate_0_to_1, migrate_1_to_2, migrate_2_to_3, migrate_3_to_4, migrate_4_to_5, migrate_5_to_6,
-              migrate_6_to_7, migrate_7_to_8]
+              migrate_6_to_7, migrate_7_to_8, migrate_8_to_9]
 STATE_VERSION = len(MIGRATIONS)
 
 
@@ -186,6 +193,7 @@ class Store:
                 "name": name,
                 "state": "idle",
                 "state_ts": now(),
+                "detail": "normal",
                 "message": "",
                 "goal": "",
                 "tasks": [],
@@ -387,7 +395,8 @@ async def instructions(request):
             "\nReplace `<name>` with a short name for your tab that says what you work on, such as\n"
             "`login-fix` or `csv-export`, and use it for the whole session.\n")
     text = (ROOT / "AGENT_PROMPT.md").read_text()
-    text = text.replace("{{AWD}}", awd).replace("{{AGENT_NOTE}}", note)
+    detail = request.app["store"].agents.get(agent, {}).get("detail", "normal")
+    text = text.replace("{{AWD}}", awd).replace("{{AGENT_NOTE}}", note).replace("{{DETAIL}}", detail)
     return web.Response(text=text, content_type="text/markdown", charset="utf-8")
 
 
@@ -903,12 +912,46 @@ def answer_question(agent: dict, reply_to) -> dict | None:
     raise BadRequest(f"no open question {reply_to!r}")
 
 
+# How much the agent reports, picked on the page. AGENT_PROMPT.md says more about each.
+DETAIL_LEVELS = {
+    "brief": "Report little: top-level tasks only, a log line only for decisions, problems and "
+             "the result, and short chat replies.",
+    "normal": "Report as usual.",
+    "full": "Report a lot: subtasks for each step, findings, commands and their results, the "
+            "reasons for your choices, and fuller chat replies.",
+}
+
+
+async def set_detail(store: Store, name: str, level: str) -> None:
+    """The person picks how much the agent reports; the agent hears it as a message."""
+    if level not in DETAIL_LEVELS:
+        raise BadRequest(f"detail must be one of {', '.join(DETAIL_LEVELS)}")
+    agent = store.agent(name)
+    if agent.get("detail", "normal") == level:
+        return
+    agent["detail"] = level
+    await deliver(store, agent, f"Detail: {level}. {DETAIL_LEVELS[level]}", None)
+
+
+@routes.post("/api/agents/{name}/detail")
+async def post_detail(request):
+    """(Page) How much the agent reports: {"detail": "brief|normal|full"}."""
+    data = await body(request)
+    await set_detail(request.app["store"], request.match_info["name"], str(data.get("detail", "")))
+    return web.json_response({"ok": True})
+
+
 async def add_feedback(store: Store, name: str, text: str, reply_to=None) -> None:
     text = text.strip()
     if not text:
         raise BadRequest("text is required")
     agent = store.agent(name)
-    question = answer_question(agent, reply_to)
+    await deliver(store, agent, text, answer_question(agent, reply_to))
+
+
+async def deliver(store: Store, agent: dict, text: str, question: dict | None) -> None:
+    """Queue a message for the agent and wake its reader; it answers question, if given."""
+    name = agent["name"]
     fid = uuid.uuid4().hex[:8]
     agent["feedback"].append({"id": fid, "ts": now(), "text": text, "delivered": None,
                               "question": question["text"] if question else None})
@@ -937,6 +980,8 @@ async def websocket(request):
                 data = json.loads(msg.data)
                 if data.get("type") == "feedback":
                     await add_feedback(store, str(data["agent"]), str(data.get("text", "")), data.get("reply_to"))
+                elif data.get("type") == "detail":
+                    await set_detail(store, str(data["agent"]), str(data.get("detail", "")))
                 elif data.get("type") == "delete":
                     name = str(data["agent"])
                     if store.remove_agent(name):

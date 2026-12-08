@@ -105,9 +105,26 @@ def protocol(base: str, tmp: str) -> None:
 
     state_follows_activity(base, awd)
     context_by_session(base)
+    detail_level(base, awd)
 
     awd("state", "done", "finished")
     check(get(base + "/api/agents/smoke")["state"] == "done", "state sets the agent state")
+
+
+def detail_level(base: str, awd) -> None:
+    check(get(base + "/api/agents/smoke").get("detail") == "normal", "a new agent's detail level is normal")
+    awd("ask", "Merge?", "--options", "Yes", "No")
+    post(base + "/api/agents/smoke/detail", {"detail": "brief"})
+    a = get(base + "/api/agents/smoke")
+    check(a["detail"] == "brief", "the page sets the detail level")
+    check(not a["questions"][-1]["answered"], "a detail change does not answer an open question")
+    check("Detail: brief." in awd("feedback"), "the agent gets a message about the new level")
+    check("It is **brief** now" in get(base + "/instructions?agent=smoke"), "/instructions states the current level")
+    post(base + "/api/agents/smoke/detail", {"detail": "brief"})
+    check("(no feedback)" in awd("feedback"), "picking the same level again sends nothing")
+    awd("answered", "No")
+    post(base + "/api/agents/smoke/detail", {"detail": "normal"})
+    awd("feedback")
 
 
 def context_by_session(base: str) -> None:

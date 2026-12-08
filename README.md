@@ -20,6 +20,8 @@ Agents ask questions with ready-made answers (one click to reply), write markdow
 (tables, lists, links, code) and mermaid diagrams in notes and messages, and attach files such as images, which preview on the page.
 **ask for feedback** asks an agent to look back on its task list; its retrospective
 shows as a card you can copy.
+**detail** (brief · normal · full, next to the agent's state) sets how much the agent
+reports, on the page and in its chat; it gets a message when you change it.
 
 ```mermaid
 flowchart LR
@@ -129,6 +131,7 @@ All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on fi
 | GET | `/media/{id}` | | An attached file (served sandboxed: no scripts) |
 | POST | `/api/agents/{name}/retros` | `{text}` | A retrospective (markdown), shown as a card with copy |
 | POST | `/api/usage` | status line fields | Context and 5h/7d limit use from `awd.py statusline` (kept in memory) |
+| POST | `/api/agents/{name}/detail` | `{detail: brief\|normal\|full}` | (Page) How much the agent reports; it gets a message when this changes |
 | POST | `/api/agents/{name}/asks` | `{question}` | (Page) Ask Claude about this agent's work; the answer arrives over `/ws`. 501 without the SDK |
 | POST | `/api/agents/{name}/questions` | `{text, options?: [str], task?}` | Ask the person; options become answer buttons |
 | POST | `/api/agents/{name}/questions/answered` | `{text, id?}` | The person answered in the agent's chat: close the question (default: the only open one), no message to deliver |
