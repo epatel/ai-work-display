@@ -106,6 +106,10 @@ make ask-setup   # installs claude-agent-sdk (with a bundled Claude Code) into .
 make run         # the server says whether asking is on
 ```
 
+The SDK needs Python 3.10 or newer. `make` builds `.venv` with the newest `python3.10`
+or later on your PATH (macOS's own `python3` is 3.9); pick one with `PYTHON=...`. A
+venv built earlier with 3.9 is not rebuilt for you: `rm -rf .venv && make ask-setup`.
+
 The SDK runs its bundled Claude Code, which uses the credentials already on your
 machine: your Claude Code login, or `ANTHROPIC_API_KEY` if that is set. This project
 never sees or stores them. `AWD_ASK_MODEL` picks the model (default: Claude Code's).

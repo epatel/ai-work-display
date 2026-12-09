@@ -1,5 +1,8 @@
 VENV := .venv
 PY := $(VENV)/bin/python
+# The venv's Python: the newest 3.10+ on PATH (Ask Claude's SDK needs 3.10; macOS's own
+# python3 is 3.9), else python3. Override: make run PYTHON=/path/to/python3.12
+PYTHON ?= $(firstword $(foreach v,14 13 12 11 10,$(shell command -v python3.$(v) 2>/dev/null)) python3)
 PORT ?= 8765
 HOST ?= 127.0.0.1
 
@@ -39,7 +42,7 @@ check: $(VENV)/.installed
 	$(PY) tests/smoke.py
 
 $(VENV)/.installed: requirements.txt
-	python3 -m venv $(VENV)
+	$(PYTHON) -m venv $(VENV)
 	$(PY) -m pip install -q -r requirements.txt
 	touch $@
 
@@ -48,6 +51,9 @@ $(VENV)/.installed: requirements.txt
 ask-setup: $(VENV)/.ask-installed
 
 $(VENV)/.ask-installed: requirements-ask.txt $(VENV)/.installed
+	@$(PY) -c 'import sys; sys.exit(sys.version_info < (3, 10))' || { \
+		echo "Ask Claude needs Python 3.10+, but $(VENV) is $$($(PY) -V 2>&1)."; \
+		echo "Rebuild it: rm -rf $(VENV) && make ask-setup PYTHON=/path/to/python3.12"; exit 1; }
 	$(PY) -m pip install -q -r requirements-ask.txt
 	touch $@
 
