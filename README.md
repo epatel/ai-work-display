@@ -22,6 +22,10 @@ Agents ask questions with ready-made answers (one click to reply), write markdow
 shows as a card you can copy.
 **detail** (brief · normal · full, next to the agent's state) sets how much the agent
 reports, on the page and in its chat; it gets a message when you change it.
+**read aloud** speaks new activity (questions, task changes, log lines, warnings, agent
+state; pick which, from all agents or the open tab) with a natural voice. It shows only in
+browsers that have one, such as Edge (Andrew Multilingual is picked first); settings stay
+in the browser.
 
 ```mermaid
 flowchart LR
@@ -170,6 +174,7 @@ if exactly one is open.
 - `server.py`: the HTTP and WebSocket server, which stores state in `data/state.json` (versioned for migrations)
 - `static/index.html`: the page, with no build step
 - `static/markdown.js`: `esc()` and the markdown renderer used by the page
+- `static/speak.js`: read aloud (Web Speech API, natural voices only)
 - `ask.py`: optional; answers questions about an agent's work with the Claude Agent SDK
 - `awd.py`: the command-line client for agents
 - `AGENT_PROMPT.md`: the template for agent instructions (`{{AWD}}`, `{{AGENT_NOTE}}`), served at `/instructions`

@@ -36,7 +36,7 @@ jobs:
       - name: Compile
         run: python -m py_compile server.py awd.py ask.py tests/smoke.py
       - name: Check the page's script
-        run: node --check static/markdown.js
+        run: node --check static/markdown.js && node --check static/speak.js
       # a throwaway server driven through awd.py, as an agent would (make check)
       - name: Smoke test
         run: python tests/smoke.py

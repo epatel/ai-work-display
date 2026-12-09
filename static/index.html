@@ -214,6 +214,21 @@
                 font: 600 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--violet); }
   .retro-head .menu { margin-left: auto; text-transform: none; letter-spacing: 0; }
   .retro-body { padding: 8px 12px; white-space: pre-wrap; }
+  #speak-btn { margin-left: 0; }
+  #speak-btn.on { color: var(--text); border-color: var(--violet); }
+  #speak-panel { position: fixed; top: 52px; right: 12px; z-index: 20; width: min(380px, calc(100vw - 24px));
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px;
+    box-shadow: 0 12px 32px #0008; font-size: 13px; color: var(--dim); }
+  #speak-panel label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  #speak-panel .sp-on { margin: 8px 0 10px; color: var(--text); }
+  #speak-panel .sp-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+  #speak-panel .sp-row > span:first-child { width: 44px; color: var(--faint); font: 11px var(--mono); }
+  #speak-panel .sp-row .menu { margin-left: 0; }
+  #speak-panel select { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+    border-radius: 5px; font: inherit; font-size: 12px; padding: 3px 6px; }
+  #speak-panel input[type=range] { flex: 1; accent-color: var(--violet); }
+  #speak-panel input { accent-color: var(--violet); }
+  #speak-panel .sp-kinds { display: grid; gap: 4px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
   #connect-panel { position: fixed; top: 52px; right: 12px; z-index: 20; width: min(520px, calc(100vw - 24px));
     background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px;
     box-shadow: 0 12px 32px #0008; font-size: 13px; }
@@ -236,8 +251,10 @@
   <nav id="tabs"></nav>
   <div id="usage" hidden></div>
   <button class="menu" id="connect-btn" title="Show the prompt that connects an agent to this page" aria-expanded="false">connect agent</button>
+  <button class="menu" id="speak-btn" title="Read new activity aloud with a natural voice" aria-expanded="false" hidden>read aloud</button>
   <div id="conn"><span class="dot"></span><span>connecting</span></div>
 </header>
+<div id="speak-panel" hidden></div>
 <div id="connect-panel" hidden>
   <div class="label">Connect a new agent</div>
   <p>Give the agent this line:</p>
@@ -284,6 +301,7 @@
   </section>
 </main>
 <script src="/static/markdown.js"></script>
+<script src="/static/speak.js"></script>
 <script>
 const ICON = { pending: "○", in_progress: "◐", done: "✓", failed: "✗", skipped: "–", blocked: "!" };
 const COLOR = { done: "var(--green)", in_progress: "var(--blue)", failed: "var(--red)", blocked: "var(--amber)", skipped: "var(--faint)" };
@@ -320,8 +338,8 @@ function connect() {
   ws.onmessage = (e) => {
     const msg = JSON.parse(e.data);
     if (msg.type === "usage") { usage = msg.usage; renderUsage(); return; }  // often: meters only
-    if (msg.type === "snapshot") { usage = msg.usage || usage; agents = msg.agents; stickToBottom = true; $("fb-mode").hidden = !msg.features?.ask; if (!msg.features?.ask) setMode("agent"); }
-    else if (msg.type === "agent") agents[msg.agent.name] = msg.agent;
+    if (msg.type === "snapshot") { usage = msg.usage || usage; agents = msg.agents; stickToBottom = true; Speak.seen(agents); $("fb-mode").hidden = !msg.features?.ask; if (!msg.features?.ask) setMode("agent"); }
+    else if (msg.type === "agent") { agents[msg.agent.name] = msg.agent; Speak.update(msg.agent, current, Object.keys(agents).length > 1); }
     else if (msg.type === "removed") delete agents[msg.name];
     else if (msg.type === "error") console.warn(msg.error);
     render();
@@ -747,6 +765,7 @@ document.addEventListener("click", (e) => {
 });
 // Tick running task timers without rebuilding the page (that would eat clicks).
 setInterval(() => document.querySelectorAll(".time[data-started]").forEach((el) => (el.textContent = dur(+el.dataset.started))), 1000);
+Speak.init();
 connect();
 </script>
 </body>
