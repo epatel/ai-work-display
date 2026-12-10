@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -104,6 +105,7 @@ def protocol(base: str, tmp: str) -> None:
     check(get(f"{base}/media/{media['id']}") == "attached text", "attach stores a file served at /media/ID")
 
     state_follows_activity(base, awd)
+    poll_keeps_no_name(base)
     context_by_session(base)
     detail_level(base, awd)
 
@@ -125,6 +127,29 @@ def detail_level(base: str, awd) -> None:
     awd("answered", "No")
     post(base + "/api/agents/smoke/detail", {"detail": "normal"})
     awd("feedback")
+
+
+def poll_keeps_no_name(base: str) -> None:
+    """A long-poll that started before another session took the name over does not take it
+    back when it ends (an old `awd watch` stopped after a new session started)."""
+    def awd_as(session: str, *args: str) -> int:
+        return subprocess.run([PY, str(ROOT / "awd.py"), "--url", base, "--agent", "poller", "--session", session,
+                               *args], capture_output=True, text=True, timeout=30).returncode
+
+    awd_as("old", "log", "hi")
+    awd_as("old", "state", "done", "finished")
+
+    def poll():
+        req = urllib.request.Request(base + "/api/agents/poller/feedback?wait=2&peek=1",
+                                     headers={"X-AWD-Session": "old"})
+        urllib.request.urlopen(req, timeout=10).read()
+    poller = threading.Thread(target=poll)
+    poller.start()
+    time.sleep(0.5)
+    check(awd_as("new", "log", "taking over") == 0, "a new session takes over a done agent's name")
+    poller.join()
+    check(awd_as("new", "log", "still mine") == 0, "a poll that started before the takeover does not take the name back")
+    check(awd_as("old", "log", "x") != 0, "the old session is refused after the takeover (409)")
 
 
 def context_by_session(base: str) -> None:

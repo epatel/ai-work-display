@@ -1043,6 +1043,16 @@ async def remember_cwd(request, handler):
     return await handler(request)
 
 
+def should_claim(agent: dict | None, token: str, owner: str | None) -> bool:
+    """After a call: record its session as the name's user, unless it already is, or
+    another session took the name while the call ran (a long-poll that started before a
+    takeover must not take the name back when it ends)."""
+    if agent is None:
+        return False
+    current = agent.get("session")
+    return current != token and current in (owner, None)
+
+
 @web.middleware
 async def session_guard(request, handler):
     """Refuse an agent name that another live session uses; record who uses it."""
@@ -1052,13 +1062,14 @@ async def session_guard(request, handler):
     token, name = call_info
     store = request.app["store"]
     agent = store.agents.get(name)
+    owner = agent.get("session") if agent is not None else None
     if agent is not None:
         if not can_use(agent, token):
             raise refuse(agent, name)
         agent["seen"] = now()  # before the handler: a long-poll counts as being alive
     response = await handler(request)
     agent = store.agents.get(name)
-    if agent is not None and agent.get("session") != token:
+    if should_claim(agent, token, owner):
         await claim(store, agent, token)
     return response
 
