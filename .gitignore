@@ -3,3 +3,4 @@ initial-idea.md
 __pycache__/
 data/
 static/vendor/
+wrappers/macos/build/
