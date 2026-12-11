@@ -4,6 +4,10 @@ import WebKit
 /// Agent Work Display as a Mac app: one window with the page in a WKWebView.
 /// Closing the window keeps the app (and the server) running; click the Dock icon to
 /// bring it back. Quit stops the server if this app started it.
+/// The page's background (--bg in static/index.html). The page is dark only, so the window
+/// is painted this color before the page draws, instead of flashing white.
+private let pageBackground = NSColor(srgbRed: 0x10 / 255.0, green: 0x12 / 255.0, blue: 0x14 / 255.0, alpha: 1)
+
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
     private var window: NSWindow!
     private var webView: WKWebView!
@@ -59,6 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsMagnification = true
+        webView.setValue(false, forKey: "drawsBackground")  // show the window color until the page paints
+        webView.underPageBackgroundColor = pageBackground
         titleObservation = webView.observe(\.title) { [weak self] view, _ in self?.titleChanged(view.title) }
 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
@@ -66,6 +72,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                           backing: .buffered, defer: false)
         window.title = "Agent Work Display"
         window.isReleasedWhenClosed = false
+        window.backgroundColor = pageBackground
+        window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = webView
         window.center()
         window.setFrameAutosaveName("Main")
@@ -80,9 +88,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private func showMessage(_ text: String, isError: Bool = false) {
         let escaped = text.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
-        let color = isError ? "#c0392b" : "#888"
+        let color = isError ? "#e5534b" : "#8b949e"
         let html = """
-            <html><body style="font:14px -apple-system;color:\(color);display:flex;align-items:center;
+            <html><body style="background:#101214;font:14px -apple-system;color:\(color);display:flex;align-items:center;
             justify-content:center;height:90vh;white-space:pre-wrap;text-align:center;padding:2em">
             \(escaped)</body></html>
             """
