@@ -17,7 +17,7 @@ and apply the usual idioms.
 - **Agent state follows activity**: `wake()` in `server.py` moves idle/done/waiting to working on every agent call that does work (not while a question is open); change the state only through `set_state()`, which stamps `state_ts`.
 - **Usage meters** (`POST /api/usage`, from `awd.py statusline`) live in `Store.usage`, in memory only: never put them in `state.json`.
 - **Persistence is one JSON file** (`data/state.json`, gitignored), rewritten atomically (tmp + `os.replace`) on every change. It has a top-level `version`. `migrate()` in `server.py` runs the ordered `MIGRATIONS` steps on load.
-- **Frontend is vanilla HTML/CSS/JS** in `static/index.html`, with no build step and no framework. It re-renders the active agent from state with `innerHTML`, and always escapes through `esc()` (in `static/markdown.js`, with the markdown renderer) (or `rich()`, which escapes and then adds code blocks and mermaid).
+- **Frontend is vanilla HTML/CSS/JS** in `static/index.html`, with no build step and no framework. It re-renders the active agent from state with `innerHTML`, and always escapes through `esc()` (in `static/markdown.js`, with the markdown renderer) or `rich()`, which escapes and then adds code blocks and mermaid. Read aloud (`static/speak.js`) uses the Web Speech API with natural voices only, and keeps its settings in `localStorage`.
 - **Mermaid** is `static/vendor/mermaid.min.js` (gitignored), downloaded by `make vendor` (part of `make setup`) with a pinned version and sha256 in the `Makefile`. The page loads it as a script (`MERMAID_URL`) only when a diagram is on screen. To upgrade, change `MERMAID_VERSION` and `MERMAID_SHA256` together. Rendered SVGs are cached by source, because the page rebuilds on every update.
 - **Attachments** are files in `data/media/<id>` (random ids, never the agent's file name). `/media/{id}` serves them under `MEDIA_CSP` (sandboxed), so an SVG or HTML file cannot script this origin. Keep that header.
 - **Ask Claude** (`ask.py`) is optional: the server imports it always, and it turns itself on only when `claude-agent-sdk` (`requirements-ask.txt`, `make ask-setup`) is installed. Keep each question isolated (`tools=[]`, `setting_sources=[]`, `strict_mcp_config=True`, a temp `cwd`); never read or store credentials.
@@ -28,16 +28,21 @@ and apply the usual idioms.
 ```sh
 make run                 # create .venv if needed, install requirements, serve http://127.0.0.1:8765/
 make demo                # run a simulated agent against the server (server must run)
+make check               # smoke test: a throwaway server driven through awd.py (CI runs it)
 make run PORT=9009       # another port; HOST=0.0.0.0 to listen on all interfaces
 .venv/bin/python server.py --port 8799 --state /tmp/s.json   # second instance for testing
 AWD_AGENT=x python3 awd.py plan "A" "B"                      # report as agent "x"
+gh release create vX.Y.Z --target main --notes "..."         # release.yml attaches the archive and SLSA provenance
 ```
 
 ## Change rules
 
 - The agent protocol has four parts that must agree: `server.py` routes, `awd.py`,
-  `AGENT_PROMPT.md` (what agents are told, served filled in at `/instructions`) and the API table in `README.md`. Change all of them together.
+  `AGENT_PROMPT.md` (what agents are told, served filled in at `/instructions`) and the API table in `README.md`. Change all of them together, and add a check to `tests/smoke.py`.
 - When `state.json`'s shape changes, append a step to `MIGRATIONS` (`STATE_VERSION` follows). Never edit a shipped step.
+- Workflows pin actions to commit SHAs and install from hash-locked `.github/requirements/*.txt`
+  (OpenSSF Scorecard). After changing a `.in` file run `make ci-locks`. The SLSA generator in
+  `release.yml` stays on its tag on purpose: its verification needs the tag.
 
 ## Code health
 
