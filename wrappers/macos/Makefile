@@ -129,11 +129,13 @@ NOTARY_PROFILE   ?= awd-notary
 NOTARY_AUTH       = $(if $(APP_PASSWORD),--apple-id "$(APPLE_ID)" --team-id "$(TEAM_ID)" --password "$(APP_PASSWORD)",--keychain-profile "$(NOTARY_PROFILE)")
 ZIP               := $(BUILD)/AgentWorkDisplay_$(VERSION)+$(BUILD_NUM)-$(shell uname -m).zip
 
+# Zips leave out extended attributes (--noextattr): stored as ._ files, they break the
+# app's seal for anyone who unzips with a tool other than Finder ("app is damaged").
 notarize: app
 	@case "$(SIGNING_IDENTITY)" in "Developer ID Application:"*) ;; \
 		*) echo "Notarizing needs a Developer ID Application identity (SIGNING_IDENTITY)"; exit 1;; esac
 	./sign.sh "$(APP)" "$(SIGNING_IDENTITY)"
-	rm -f $(BUILD)/submit.zip && ditto -c -k --keepParent "$(APP)" $(BUILD)/submit.zip
+	rm -f $(BUILD)/submit.zip && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(APP)" $(BUILD)/submit.zip
 	@rm -f $(BUILD)/notary.plist; xcrun notarytool submit $(BUILD)/submit.zip $(NOTARY_AUTH) --wait \
 		--output-format plist > $(BUILD)/notary.plist || true
 	@status=$$(plutil -extract status raw -o - $(BUILD)/notary.plist 2>/dev/null); \
@@ -144,7 +146,7 @@ notarize: app
 		exit 1; fi
 	xcrun stapler staple "$(APP)"
 	spctl --assess --type execute --verbose "$(APP)"
-	rm -f "$(ZIP)" && ditto -c -k --keepParent "$(APP)" "$(ZIP)"
+	rm -f "$(ZIP)" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(APP)" "$(ZIP)"
 	@echo "Notarized: $(ZIP)"
 
 # The zip goes next to the server archive of a release built from the same server files.
