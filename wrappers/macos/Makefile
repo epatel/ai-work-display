@@ -3,6 +3,7 @@
 #   make install    copy it to ~/Applications
 #   make open       build and launch it
 #   make notarize   sign with Developer ID, notarize, staple and zip it for other Macs
+#   make upload     attach the notarized zip to the latest GitHub release (or TAG=vX.Y.Z)
 #   make bump       raise the patch number in VERSION (PART=minor or PART=major)
 #   make lock       refresh requirements-app.txt from ../../requirements.txt (needs uv)
 # The app carries its own Python (python-build-standalone) with aiohttp, and a copy of
@@ -35,7 +36,7 @@ PY_URL     := https://github.com/astral-sh/python-build-standalone/releases/down
 PYTHON_DIR := $(BUILD)/python
 PY_READY   := $(BUILD)/.python-$(PY_VERSION)-$(PY_ARCH)
 
-.PHONY: all app install open notarize bump lock clean
+.PHONY: all app install open notarize upload bump lock clean
 
 all: app
 
@@ -126,7 +127,7 @@ open: app
 SIGNING_IDENTITY ?= $(shell security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
 NOTARY_PROFILE   ?= awd-notary
 NOTARY_AUTH       = $(if $(APP_PASSWORD),--apple-id "$(APPLE_ID)" --team-id "$(TEAM_ID)" --password "$(APP_PASSWORD)",--keychain-profile "$(NOTARY_PROFILE)")
-ZIP               := $(BUILD)/AgentWorkDisplay_$(VERSION)+$(BUILD_NUM).zip
+ZIP               := $(BUILD)/AgentWorkDisplay_$(VERSION)+$(BUILD_NUM)-$(shell uname -m).zip
 
 notarize: app
 	@case "$(SIGNING_IDENTITY)" in "Developer ID Application:"*) ;; \
@@ -145,6 +146,17 @@ notarize: app
 	spctl --assess --type execute --verbose "$(APP)"
 	rm -f "$(ZIP)" && ditto -c -k --keepParent "$(APP)" "$(ZIP)"
 	@echo "Notarized: $(ZIP)"
+
+# The zip goes next to the server archive of a release built from the same server files.
+GH  ?= gh
+TAG ?= $(shell gh release view --json tagName --jq .tagName 2>/dev/null)
+upload:
+	@test -f "$(ZIP)" || { echo "No $(ZIP): run make notarize first"; exit 1; }
+	@test -n "$(TAG)" || { echo "No release found: pass TAG=vX.Y.Z"; exit 1; }
+	@changed=$$(git -C $(REPO) diff --name-only $(TAG) HEAD -- $(SERVER_FILES) static requirements.txt); \
+	if [ -n "$$changed" ]; then echo "The server differs from $(TAG):"; echo "$$changed"; \
+		echo "Upload to a release of this commit instead, or pass TAG=…"; exit 1; fi
+	$(GH) release upload $(TAG) "$(ZIP)"
 
 clean:
 	rm -rf $(BUILD)

@@ -56,7 +56,7 @@ shows the same agents as `make run`. `AWD_PORT` in the environment also sets the
 
 The app's version is in `VERSION`, separate from the server's release tags.
 The build number is the repo's commit count. Both go into `Info.plist` and the zip's name
-(`AgentWorkDisplay_<version>+<build>.zip`).
+(`AgentWorkDisplay_<version>+<build>-<arch>.zip`).
 
 ```sh
 make bump               # 0.1.0 -> 0.1.1
@@ -65,7 +65,9 @@ make bump PART=major    # 0.2.0 -> 1.0.0
 ```
 
 To release: bump `VERSION` and commit it, then run `make notarize` (after that commit, so the
-build number matches), and attach the zip to a GitHub release.
+build number matches). `make upload` attaches the zip to the latest GitHub release (or
+`TAG=vX.Y.Z`). It refuses if the bundled server files differ from that release's tag, so the
+app always carries the same server as the release it is attached to.
 
 ## Notarized copy for other Macs
 
@@ -82,7 +84,7 @@ TEAM_ID=<team id>
 APP_PASSWORD=<app-specific password>
 ```
 
-Then run `make notarize`. It writes `build/AgentWorkDisplay_<version>+<build>.zip`.
+Then run `make notarize`. It writes `build/AgentWorkDisplay_<version>+<build>-<arch>.zip`.
 
 `make notarize` signs every binary in the app (the Python executable, its libraries and
 extension modules) and then the app, all with `SIGNING_IDENTITY`, the hardened runtime and a
