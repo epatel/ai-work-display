@@ -34,5 +34,31 @@ defaults write local.agent-work-display port 9009
 
 `AWD_REPO` and `AWD_PORT` in the environment work too (`open --env AWD_PORT=9009 …`).
 
-The app is signed ad hoc for this machine only. It is not notarized, so build it on each Mac
-where you use it.
+## Notarized copy for other Macs
+
+`make` signs the app ad hoc, so that build runs only on the Mac that built it. To make a copy
+that opens on any Mac, notarize it:
+
+Put the signing and notary settings in `wrappers/macos/.env` (gitignored, `KEY=value` per
+line, no quotes):
+
+```sh
+SIGNING_IDENTITY=Developer ID Application: <name> (<team id>)
+APPLE_ID=<apple id>
+TEAM_ID=<team id>
+APP_PASSWORD=<app-specific password>
+```
+
+Then run `make notarize`. It writes `build/AgentWorkDisplay-<version>.zip`.
+
+`make notarize` signs with `SIGNING_IDENTITY` and turns on the hardened runtime. If that
+setting is missing, it uses the first "Developer ID Application" identity in the keychain.
+It uploads the app to Apple and waits for the result, then staples the ticket, checks the app
+with `spctl` and zips it. If Apple rejects the app, the notary log is printed. Any setting can
+also be passed on the command line. Without `APP_PASSWORD`, it uses notarytool credentials
+stored in the keychain under `NOTARY_PROFILE` (default `awd-notary`, saved with
+`xcrun notarytool store-credentials`).
+
+A notarized copy still needs a clone of this repo on the Mac where it runs: the app starts
+that clone's `server.py`. If the path built into the app does not exist there, the app asks
+for the folder on first launch and remembers it.

@@ -4,3 +4,4 @@ __pycache__/
 data/
 static/vendor/
 wrappers/macos/build/
+wrappers/macos/.env
