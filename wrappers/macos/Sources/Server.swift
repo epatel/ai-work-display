@@ -1,19 +1,22 @@
 import Foundation
 
-/// Finds or starts the Agent Work Display server (server.py from the repo).
-/// A server already listening on the port is used as is and left running on quit;
-/// one this app started is stopped on quit.
+/// Finds or starts the Agent Work Display server. The app carries its own Python and a
+/// copy of server.py (Contents/Resources/python and .../server); state and attachments
+/// live in Application Support. A server already listening on the port (for example
+/// `make run` in the repo) is used as is and left running on quit; one this app started
+/// is stopped on quit.
 final class Server {
-    let repo: URL
     let port: Int
+    let stateURL: URL
     let logURL: URL
     private var process: Process?
+    private let resources = Bundle.main.resourceURL!
 
     var baseURL: URL { URL(string: "http://127.0.0.1:\(port)/")! }
 
-    init(repo: URL, port: Int) {
-        self.repo = repo
+    init(port: Int, stateURL: URL) {
         self.port = port
+        self.stateURL = stateURL
         let logs = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs/AgentWorkDisplay", isDirectory: true)
         try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
@@ -41,35 +44,22 @@ final class Server {
 
     private func startBlocking() -> String? {
         if isUp() { return nil }
-        guard FileManager.default.fileExists(atPath: repo.appendingPathComponent("server.py").path) else {
-            return "server.py not found in \(repo.path). Rebuild the app from the repo, or set the path:\n"
-                + "defaults write \(Bundle.main.bundleIdentifier ?? "") repo /path/to/ai-work-display"
-        }
-        if let error = runSetup() { return error }
         if let error = launch() { return error }
         return waitUntilUp(timeout: 20)
     }
 
-    /// `make setup` creates the venv and downloads mermaid; it is quick when done already.
-    /// A login shell gives it the user's PATH (python3.1x, curl) when launched from Finder.
-    private func runSetup() -> String? {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        p.arguments = ["-lc", "make setup"]
-        p.currentDirectoryURL = repo
-        attachLog(to: p)
-        do { try p.run() } catch { return "Could not run make setup: \(error.localizedDescription)" }
-        p.waitUntilExit()
-        return p.terminationStatus == 0 ? nil : "make setup failed in \(repo.path). See \(logURL.path)"
-    }
-
+    /// -E -s: ignore PYTHON* variables and the user's site-packages, so only the bundled
+    /// packages load. -B: never write byte code into the (signed, read-only) bundle.
     private func launch() -> String? {
+        try? FileManager.default.createDirectory(at: stateURL.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
         let p = Process()
-        p.executableURL = repo.appendingPathComponent(".venv/bin/python")
-        p.arguments = ["server.py", "--host", "127.0.0.1", "--port", String(port)]
-        p.currentDirectoryURL = repo
+        p.executableURL = resources.appendingPathComponent("python/bin/python3")
+        p.arguments = ["-E", "-s", "-B", "server.py", "--host", "127.0.0.1", "--port", String(port),
+                       "--state", stateURL.path]
+        p.currentDirectoryURL = resources.appendingPathComponent("server", isDirectory: true)
         attachLog(to: p)
-        do { try p.run() } catch { return "Could not start server.py: \(error.localizedDescription)" }
+        do { try p.run() } catch { return "Could not start the server: \(error.localizedDescription)" }
         process = p
         return nil
     }

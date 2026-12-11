@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MainMenu.build()
-        server = Server(repo: Self.repoURL() ?? Self.chooseRepo() ?? Self.bakedRepoURL(), port: Self.port())
+        server = Server(port: Self.port(), stateURL: Self.stateURL())
         makeWindow()
         showMessage("Starting the server…")
         server.start { [weak self] error in
@@ -32,41 +32,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     // MARK: - Settings
 
-    /// The repo: `defaults write <bundle id> repo <path>`, else AWD_REPO, else the path
-    /// written into Info.plist at build time. Nil when none of them holds server.py.
-    private static func repoURL() -> URL? {
-        let env = ProcessInfo.processInfo.environment["AWD_REPO"]
-        let candidates = [UserDefaults.standard.string(forKey: "repo"), env].compactMap { $0 }
-            .map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
-        return (candidates + [bakedRepoURL()]).first(where: isRepo)
-    }
-
-    private static func bakedRepoURL() -> URL {
-        let path = Bundle.main.object(forInfoDictionaryKey: "AWDRepoPath") as? String ?? "."
-        return URL(fileURLWithPath: path, isDirectory: true)
-    }
-
-    private static func isRepo(_ url: URL) -> Bool {
-        FileManager.default.fileExists(atPath: url.appendingPathComponent("server.py").path)
-    }
-
-    /// On a Mac where the built-in path does not exist (a copy of the notarized app), ask
-    /// once for the ai-work-display folder and remember it.
-    private static func chooseRepo() -> URL? {
-        NSApp.activate(ignoringOtherApps: true)
-        let panel = NSOpenPanel()
-        panel.message = "Choose your ai-work-display folder (the one with server.py)"
-        panel.prompt = "Use This Folder"
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        while panel.runModal() == .OK, let url = panel.url {
-            if isRepo(url) {
-                UserDefaults.standard.set(url.path, forKey: "repo")
-                return url
-            }
-            panel.message = "No server.py in \(url.lastPathComponent). Choose the ai-work-display folder"
+    /// The state file: `defaults write <bundle id> state <path>` (for example the repo's
+    /// data/state.json), else ~/Library/Application Support/AgentWorkDisplay/state.json.
+    /// Attachments are kept next to it, in media/.
+    private static func stateURL() -> URL {
+        if let path = UserDefaults.standard.string(forKey: "state") {
+            return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         }
-        return nil
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return support.appendingPathComponent("AgentWorkDisplay/state.json")
     }
 
     /// The port: `defaults write <bundle id> port 9009`, else AWD_PORT, else 8765.

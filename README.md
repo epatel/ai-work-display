@@ -49,8 +49,9 @@ make tools          # ast status (agent tools); make tools_update runs ast updat
 Options: `.venv/bin/python server.py --host 0.0.0.0 --port 8765 --state data/state.json`.
 The server listens on localhost only, unless you pass another `--host`. It has no authentication.
 
-On a Mac, `make -C wrappers/macos install` builds a small app that starts the server and
-shows the page in its own window, with a Dock badge when an agent needs attention. See
+On a Mac, `make -C wrappers/macos install` builds an app that shows the page in its own
+window, with a Dock badge when an agent needs attention. It carries its own Python and
+server, so `make notarize` there gives a copy for Macs without this repo. See
 [wrappers/macos](wrappers/macos/README.md).
 
 ## Hook up an agent

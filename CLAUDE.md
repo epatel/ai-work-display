@@ -39,6 +39,9 @@ gh release create vX.Y.Z --target main --notes "..."         # release.yml attac
 
 - The agent protocol has four parts that must agree: `server.py` routes, `awd.py`,
   `AGENT_PROMPT.md` (what agents are told, served filled in at `/instructions`) and the API table in `README.md`. Change all of them together, and add a check to `tests/smoke.py`.
+- The macOS app (`wrappers/macos`) bundles a copy of the server: `SERVER_FILES` and `static/`
+  in its `Makefile`. A new file the server reads must be added there. After changing
+  `requirements.txt`, run `make -C wrappers/macos lock`.
 - When `state.json`'s shape changes, append a step to `MIGRATIONS` (`STATE_VERSION` follows). Never edit a shipped step.
 - Workflows pin actions to commit SHAs and install from hash-locked `.github/requirements/*.txt`
   (OpenSSF Scorecard). After changing a `.in` file run `make ci-locks`. The SLSA generator in

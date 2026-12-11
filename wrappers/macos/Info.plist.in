@@ -29,7 +29,5 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
-	<key>AWDRepoPath</key>
-	<string>@REPO@</string>
 </dict>
 </plist>
