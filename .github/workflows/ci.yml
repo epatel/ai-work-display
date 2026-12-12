@@ -36,7 +36,18 @@ jobs:
       - name: Compile
         run: python -m py_compile server.py awd.py ask.py tests/smoke.py
       - name: Check the page's script
-        run: node --check static/markdown.js && node --check static/speak.js
+        run: node --check static/markdown.js && node --check static/speak.js && node --check static/annotate.js && node --check static/images.js
       # a throwaway server driven through awd.py, as an agent would (make check)
       - name: Smoke test
         run: python tests/smoke.py
+
+  mac-app:
+    name: Mac app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # signed ad hoc: notarizing needs the Developer ID, which stays off GitHub
+      - name: Build, smoke test with the bundled Python, start and quit
+        run: make -C wrappers/macos check

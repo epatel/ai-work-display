@@ -5,9 +5,11 @@ agent protocol through awd.py, the way an agent does. Standard library only.
     make check
 """
 
+import base64
 import http.client
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -91,14 +93,23 @@ def run(tmp: str) -> None:
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         wait_until_up(base, server)
+        one_server_per_file(tmp)
         other_sites(base)
         awd_copy(base, Path(tmp) / "a folder" / "awd.py")
         earlier_plans(base)
         limits_are_kept(base)
+        images(base)
         protocol(base, tmp)
     finally:
         server.terminate()
         server.wait(10)
+
+
+def one_server_per_file(tmp: str) -> None:
+    second = subprocess.run([PY, str(ROOT / "server.py"), "--port", str(free_port()), "--state", f"{tmp}/state.json"],
+                            capture_output=True, text=True, timeout=30)
+    check(second.returncode != 0 and "Another Agent Work Display server" in second.stderr,
+          "a second server on the same state file refuses to start")
 
 
 def other_sites(base: str) -> None:
@@ -148,6 +159,28 @@ def earlier_plans(base: str) -> None:
         "an earlier plan keeps its messages and log; the next request belongs to the next plan")
     task = plans[0]["tasks"][0]
     check(task["note"] == "First note" and task["finished"] >= task["started"], "an earlier plan keeps notes and times")
+
+
+def images(base: str) -> None:
+    feedback = base + "/api/agents/images/feedback"
+    plain, drawn = b"\x89PNG\r\n\x1a\nplain", b"\xff\xd8\xffdrawn"
+    def b64(raw: bytes) -> str:
+        return base64.b64encode(raw).decode()
+    post(feedback, {"text": "Look", "images": [
+        {"name": "a.png", "data": b64(plain), "marked": b64(drawn), "drawings": "1 arrow"},
+        {"name": "b.png", "data": b64(plain)}]})
+    post(feedback, {"text": "", "images": [{"name": "c.png", "data": b64(plain)}]})
+    out = subprocess.run([PY, str(ROOT / "awd.py"), "--url", base, "--agent", "images", "feedback"],
+                         check=True, capture_output=True, text=True, timeout=30).stdout
+    paths = [Path(line.split(" (")[0].split()[-1]) for line in out.splitlines() if "IMAGE" in line]
+    check([p.read_bytes() for p in paths] == [drawn, plain, plain, plain], "awd saves the images of a message as files")
+    check([p.suffix for p in paths] == [".jpg", ".png", ".png", ".png"], "the files have the right image type")
+    check("(the person drew on it: 1 arrow)" in out, "awd says what the person drew")
+    check(": (image)" in out, "an image can be sent without text")
+    for folder in {p.parent for p in paths}:
+        shutil.rmtree(folder)
+    bad = {"text": "x", "images": [{"name": "x.png", "data": b64(b"<svg onload=alert(1)>")}]}
+    check(status(feedback, {"Content-Type": "application/json"}, bad) == 400, "a file that is not an image is refused")
 
 
 def protocol(base: str, tmp: str) -> None:

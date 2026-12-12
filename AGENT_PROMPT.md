@@ -119,7 +119,10 @@ At every level, keep task states accurate, ask your questions, and read messages
    ```
 
    Each line looks like `USER 14:02:31: ...`, or `USER 14:02:31 (re: "question"): ...`
-   when it answers one of your questions. Compare the time with your own actions.
+   when it answers one of your questions. A message can carry images: `awd` saves them
+   and prints their paths on `IMAGE` lines. Open those files before you act. When the person
+   drew on an image (arrows, boxes, text), the drawings show what they mean; the same
+   image without the drawings is listed too. Compare the time with your own actions.
    A message on the page has the same weight as one in your chat: follow it, and adjust
    the plan if it changes things. If the page and the chat disagree, ask. Acknowledge
    with `awd log "..."`.

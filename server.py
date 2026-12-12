@@ -18,6 +18,7 @@ import ipaddress
 import json
 import mimetypes
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -30,6 +31,11 @@ from aiohttp import WSMsgType, web
 
 import ask
 
+try:
+    import fcntl
+except ImportError:  # Windows: no lock on the state file
+    fcntl = None
+
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 DEFAULT_STATE = ROOT / "data" / "state.json"
@@ -39,6 +45,12 @@ MAX_PLAN_LOG = 300  # activity entries kept with each earlier plan
 PLAN_LOG_KINDS = {"log", "feedback", "retro", "attachment", "ask"}  # what was said, not each task change
 FINISHED = {"done", "skipped", "failed"}
 MAX_ATTACHMENT = 10 * 1024 * 1024
+MAX_BODY = 60 * 1024 * 1024  # a message may carry several images, as base64 (~4/3 the size)
+MAX_IMAGES = 6  # per message
+# What the person can send: formats agents can open, told by their first bytes.
+IMAGE_TYPES = {"image/png": rb"\x89PNG\r\n\x1a\n", "image/jpeg": rb"\xff\xd8\xff", "image/gif": rb"GIF8",
+               "image/webp": rb"RIFF....WEBP"}
+IMAGE_SUFFIX = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 # Each served set of instructions carries its own session token (awd sends it in this
 # header). An agent name belongs to the session that uses it, so two agents cannot
 # share a tab. Another session may take the name over once the owner is done, stopped
@@ -134,8 +146,16 @@ def migrate_9_to_10(data: dict) -> dict:
     return data
 
 
+def migrate_10_to_11(data: dict) -> dict:
+    """Version 11 adds images to the person's messages."""
+    for agent in data.get("agents", {}).values():
+        for message in agent["feedback"]:
+            message.setdefault("images", [])
+    return data
+
+
 MIGRATIONS = [migrate_0_to_1, migrate_1_to_2, migrate_2_to_3, migrate_3_to_4, migrate_4_to_5, migrate_5_to_6,
-              migrate_6_to_7, migrate_7_to_8, migrate_8_to_9, migrate_9_to_10]
+              migrate_6_to_7, migrate_7_to_8, migrate_8_to_9, migrate_9_to_10, migrate_10_to_11]
 STATE_VERSION = len(MIGRATIONS)
 
 
@@ -253,6 +273,11 @@ class Store:
             (self.media / att["id"]).unlink(missing_ok=True)
         self.save()
         return True
+
+    def add_file(self, agent: dict, att: dict, raw: bytes) -> None:
+        self.media.mkdir(parents=True, exist_ok=True)
+        (self.media / att["id"]).write_bytes(raw)
+        agent["attachments"].append(att)
 
     def find_attachment(self, aid: str) -> dict | None:
         for agent in self.agents.values():
@@ -780,9 +805,7 @@ async def post_attachment(request):
     att, raw = parse_attachment(await body(request))
     if att["task"] is not None:
         find_task(agent, att["task"])
-    store.media.mkdir(parents=True, exist_ok=True)
-    (store.media / att["id"]).write_bytes(raw)
-    agent["attachments"].append(att)
+    store.add_file(agent, att, raw)
     store.event(agent, "attachment", att["caption"], aid=att["id"], task=att["task"])
     wake(agent)
     await store.changed(agent)
@@ -821,6 +844,35 @@ def parse_attachment(data: dict) -> tuple[dict, bytes]:
     return att, raw
 
 
+def parse_image(name, data) -> tuple[dict, bytes]:
+    att, raw = parse_attachment({"name": name or "image", "data": data, "caption": "Sent by the person"})
+    for mime, start in IMAGE_TYPES.items():
+        if re.match(start, raw, re.DOTALL):
+            return {**att, "mime": mime}, raw
+    raise BadRequest(f"{att['name']} is not a PNG, JPEG, GIF or WebP image")
+
+
+def parse_images(sent) -> list[dict]:
+    """The images of a message: [{"name", "data": base64, "marked"?: base64, "drawings"?: str}].
+    marked is the same image with the person's drawings on it, drawings says what they are."""
+    if not isinstance(sent, list) or not all(isinstance(image, dict) for image in sent):
+        raise BadRequest("images must be a list of objects")
+    if len(sent) > MAX_IMAGES:
+        raise BadRequest(f"a message can have at most {MAX_IMAGES} images")
+    return [{"image": parse_image(image.get("name"), image.get("data")),
+             "marked": parse_image(image.get("name"), image["marked"]) if image.get("marked") else None,
+             "drawings": str(image.get("drawings") or "")} for image in sent]
+
+
+def store_images(store: Store, agent: dict, images: list[dict]) -> list[dict]:
+    """Save parsed images; a message refers to them by id."""
+    for image in images:
+        for file in filter(None, (image["image"], image["marked"])):
+            store.add_file(agent, *file)
+    return [{"id": image["image"][0]["id"], "marked": image["marked"][0]["id"] if image["marked"] else None,
+             "drawings": image["drawings"]} for image in images]
+
+
 @routes.get("/media/{aid}")
 async def get_media(request):
     store = request.app["store"]
@@ -855,7 +907,8 @@ async def get_feedback(request):
         return web.json_response({"messages": [], "replaced": True})
     if pending and request.query.get("peek") not in {"1", "true"}:
         await mark_delivered(store, store.agent(name), pending)
-    return web.json_response({"messages": [message_out(f) for f in pending]})
+    files = {att["id"]: att for att in store.agent(name)["attachments"]}
+    return web.json_response({"messages": [message_out(f, files) for f in pending]})
 
 
 @routes.post("/api/agents/{name}/feedback/read")
@@ -870,11 +923,20 @@ async def confirm_feedback(request):
     return ok(agent)
 
 
-def message_out(f: dict) -> dict:
+def message_out(f: dict, files: dict) -> dict:
     out = {"id": f["id"], "ts": f["ts"], "text": f["text"]}
     if f.get("question"):
         out["re"] = f["question"]
+    if f["images"]:
+        out["images"] = [{"drawings": image["drawings"], **file_out(files[image["id"]]),
+                          "marked": file_out(files[image["marked"]]) if image["marked"] else None}
+                         for image in f["images"]]
     return out
+
+
+def file_out(att: dict) -> dict:
+    """Where to get an image, and a file name an agent's tools recognize as one."""
+    return {"url": f"/media/{att['id']}", "file": att["id"] + IMAGE_SUFFIX[att["mime"]]}
 
 
 def parse_wait(value) -> float:
@@ -935,10 +997,9 @@ async def mark_delivered(store: Store, agent: dict, pending: list[dict]) -> None
 
 @routes.post("/api/agents/{name}/feedback")
 async def post_feedback(request):
-    """Send a message to the agent (the page does this over the WebSocket too)."""
+    """Send a message to the agent (the page sends those without images over the WebSocket)."""
     data = await body(request)
-    await add_feedback(request.app["store"], request.match_info["name"], str(data.get("text", "")),
-                       data.get("reply_to"))
+    await add_feedback(request.app["store"], request.match_info["name"], data)
     return web.json_response({"ok": True})
 
 
@@ -971,7 +1032,7 @@ async def set_detail(store: Store, name: str, level: str) -> None:
     if agent.get("detail", "normal") == level:
         return
     agent["detail"] = level
-    await deliver(store, agent, f"Detail: {level}. {DETAIL_LEVELS[level]}", None)
+    await deliver(store, agent, {"text": f"Detail: {level}. {DETAIL_LEVELS[level]}", "images": []}, None)
 
 
 @routes.post("/api/agents/{name}/detail")
@@ -982,19 +1043,24 @@ async def post_detail(request):
     return web.json_response({"ok": True})
 
 
-async def add_feedback(store: Store, name: str, text: str, reply_to=None) -> None:
-    text = text.strip()
+async def add_feedback(store: Store, name: str, data: dict) -> None:
+    """data: {"text", "reply_to"?: question id, "images"?: see parse_images}"""
+    text = str(data.get("text", "")).strip()
+    images = parse_images(data.get("images") or [])
+    if images and not text:
+        text = "(image)" if len(images) == 1 else f"({len(images)} images)"
     if not text:
         raise BadRequest("text is required")
     agent = store.agent(name)
-    await deliver(store, agent, text, answer_question(agent, reply_to))
+    question = answer_question(agent, data.get("reply_to"))
+    await deliver(store, agent, {"text": text, "images": store_images(store, agent, images)}, question)
 
 
-async def deliver(store: Store, agent: dict, text: str, question: dict | None) -> None:
+async def deliver(store: Store, agent: dict, message: dict, question: dict | None) -> None:
     """Queue a message for the agent and wake its reader; it answers question, if given."""
     name = agent["name"]
-    fid = uuid.uuid4().hex[:8]
-    agent["feedback"].append({"id": fid, "ts": now(), "text": text, "delivered": None,
+    fid, text = uuid.uuid4().hex[:8], message["text"]
+    agent["feedback"].append({"id": fid, "ts": now(), **message, "delivered": None,
                               "question": question["text"] if question else None})
     store.event(agent, "feedback", text, fid=fid, qid=question["id"] if question else None)
     if question:
@@ -1020,7 +1086,7 @@ async def websocket(request):
             try:
                 data = json.loads(msg.data)
                 if data.get("type") == "feedback":
-                    await add_feedback(store, str(data["agent"]), str(data.get("text", "")), data.get("reply_to"))
+                    await add_feedback(store, str(data["agent"]), data)
                 elif data.get("type") == "detail":
                     await set_detail(store, str(data["agent"]), str(data.get("detail", "")))
                 elif data.get("type") == "delete":
@@ -1184,7 +1250,7 @@ def place_awd(copy: Path | None, url: str) -> Path:
 
 
 def make_app(state_path: Path, allow_hosts=()) -> web.Application:
-    app = web.Application(client_max_size=MAX_ATTACHMENT * 2,  # base64 is ~4/3 the size
+    app = web.Application(client_max_size=MAX_BODY,
                           middlewares=[site_guard, remember_cwd, session_guard])
     app["hosts"] = own_hosts(allow_hosts)
     app["awd"] = ROOT / "awd.py"
@@ -1207,6 +1273,20 @@ def make_app(state_path: Path, allow_hosts=()) -> web.Application:
 
     app.on_shutdown.append(close_clients)
     return app
+
+
+def lock_state(path: Path):
+    """Take the state file for this server, until the returned file is closed (at exit).
+    Each server writes the whole file, so two on one file would undo each other's changes."""
+    if fcntl is None:
+        return None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = open(path.with_name(path.name + ".lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit(f"Another Agent Work Display server is using {path}. Stop it, or pass another --state.")
+    return lock
 
 
 def local_url(host: str, port: int) -> str:
@@ -1237,12 +1317,14 @@ def main() -> None:
     parser.add_argument("--awd-copy", type=Path, metavar="PATH",
                         help="copy awd.py here at start and point agents at the copy")
     args = parser.parse_args()
+    lock = lock_state(args.state)
     url = local_url(args.host, args.port)
     print(startup_message(url), flush=True)
     print("Asking Claude about an agent's work: " + ("on (Claude Agent SDK found)" if ask.AVAILABLE
           else "off (run make ask-setup to turn it on)") + "\n", flush=True)
     app = make_app(args.state, [args.host, *args.allow_host])
     app["awd"] = place_awd(args.awd_copy, url)
+    app["lock"] = lock
     web.run_app(app, host=args.host, port=args.port, print=None, shutdown_timeout=5)
 
 

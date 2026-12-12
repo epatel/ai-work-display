@@ -39,6 +39,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -123,12 +124,40 @@ def print_messages(result: dict, base: str) -> int:
     for m in msgs:
         re = f' (re: "{m["re"]}")' if m.get("re") else ""
         print(f"USER {clock(m['ts'])}{re}: {m['text']}")
+        print_images(m.get("images") or [])
     if not msgs:
         print("(no feedback)")
         return 0
     sys.stdout.flush()
     confirm(base, [m["id"] for m in msgs])
     return 0
+
+
+def print_images(images: list) -> None:
+    """Save the images of a message as files, which an agent can open, and say where."""
+    if not images:
+        return
+    folder = tempfile.mkdtemp(prefix="awd-")
+    for image in images:
+        marked = image.get("marked")
+        if marked:
+            drawings = f": {image['drawings']}" if image.get("drawings") else ""
+            print(f"  IMAGE {save_image(marked, folder)} (the person drew on it{drawings})")
+            print(f"  SAME IMAGE WITHOUT THE DRAWINGS {save_image(image, folder)}")
+        else:
+            print(f"  IMAGE {save_image(image, folder)}")
+    print("  Open the image files before you act on this message.")
+
+
+def save_image(image: dict, folder: str) -> str:
+    """The path of the saved image, or its address if it cannot be saved."""
+    url, path = server_url() + image["url"], os.path.join(folder, os.path.basename(image["file"]))
+    try:
+        with urllib.request.urlopen(url, timeout=30) as resp, open(path, "wb") as f:
+            f.write(resp.read())
+        return path
+    except OSError:  # URLError is one too
+        return url
 
 
 def confirm(base: str, ids: list) -> None:

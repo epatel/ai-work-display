@@ -18,6 +18,9 @@ per agent. You can message an agent from the page, and the agent reads it.
 
 Agents ask questions with ready-made answers (one click to reply), write markdown
 (tables, lists, links, code) and mermaid diagrams in notes and messages, and attach files such as images, which preview on the page.
+**+ image** adds images to your message (or paste or drop them). Click one to draw on it with
+arrows, boxes, circles, a pen and text; **draw on it** does the same with an image an agent
+attached. The agent gets the image with and without your drawings.
 **ask for feedback** asks an agent to look back on its task list; its retrospective
 shows as a card you can copy.
 **detail** (brief · normal · full, next to the agent's state) sets how much the agent
@@ -159,7 +162,7 @@ All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on fi
 | PATCH | `/api/agents/{name}` | `{state?: working\|idle\|waiting\|done\|error, message?, goal?}` | Agent state (`state_ts` notes when it changed) |
 | GET | `/api/agents/{name}/feedback` | `?wait=SECONDS&peek=1&watch=1` | Read user messages; long-polls up to `wait`. `peek`: leave them unread until confirmed. `watch`: the agent's watch; a newer one replaces it (`{"replaced": true}`) |
 | POST | `/api/agents/{name}/feedback/read` | `{ids}` | Confirm messages the agent has shown; only then do they count as read |
-| POST | `/api/agents/{name}/feedback` | `{text, reply_to?}` | Send a message to the agent (`reply_to`: question id) |
+| POST | `/api/agents/{name}/feedback` | `{text, reply_to?, images?: [{name, data: base64, marked?: base64, drawings?}]}` | Send a message to the agent (`reply_to`: question id). Up to 6 PNG, JPEG, GIF or WebP images; `marked` is the image with the person's drawings, `drawings` says what they are |
 | GET | `/api/agents`, `/api/agents/{name}` | | Current state |
 | DELETE | `/api/agents/{name}` | | Remove the tab |
 | GET | `/instructions` | `?agent=NAME` (optional) | Agent instructions (markdown) with the awd command and a new session token |
@@ -173,8 +176,9 @@ removal, log line, attachment, retrospective, reading messages) moves `idle`, `d
 
 Agent calls may send `X-AWD-Session: TOKEN`; a call for a name that another live
 session owns gets `409`. Agent calls answer `{"ok": true, "unread": N, ...}`, so `awd` can tell the agent about
-unread messages on every call. Feedback messages come back as `{id, ts, text, re?}`,
-where `re` is the question they answer. Notes, log lines and captions render ```` ``` ````
+unread messages on every call. Feedback messages come back as `{id, ts, text, re?, images?}`,
+where `re` is the question they answer and each image is `{url, file, drawings, marked}`
+(`marked`: `{url, file}` of the version with drawings, or null). `awd` saves them in a temporary folder. Notes, log lines and captions render ```` ``` ````
 code blocks, `` `code` ``, `**bold**` and ```` ```mermaid ```` diagrams (`make setup`, which
 `make run` runs, downloads a pinned mermaid into `static/vendor/` once and checks its
 checksum; after that the page needs no internet). Attached files are
@@ -186,6 +190,7 @@ if exactly one is open.
 - `server.py`: the HTTP and WebSocket server, which stores state in `data/state.json` (versioned for migrations)
 - `static/index.html`: the page, with no build step
 - `static/markdown.js`: `esc()` and the markdown renderer used by the page
+- `static/images.js`, `static/annotate.js`: images in your messages, and drawing on them
 - `static/speak.js`: read aloud (Web Speech API, natural voices only)
 - `ask.py`: optional; answers questions about an agent's work with the Claude Agent SDK
 - `awd.py`: the command-line client for agents

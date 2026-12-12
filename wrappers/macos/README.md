@@ -8,6 +8,7 @@ cd wrappers/macos
 make            # builds build/Agent Work Display.app (needs the Xcode command line tools)
 make install    # copies it to ~/Applications
 make open       # builds and launches it
+make check      # builds it, runs the smoke test with its Python, then starts and quits it
 ```
 
 ## What is inside
@@ -52,8 +53,9 @@ defaults write local.agent-work-display port 9009
 defaults write local.agent-work-display state ~/Development/ai-work-display/data/state.json
 ```
 
-`state` makes the bundled server use another state file, such as the repo's, so the app
-shows the same agents as `make run`. `AWD_PORT` in the environment also sets the port
+`state` makes the bundled server use another state file, such as the repo's, to see the
+agents from `make run`. Only one server can use a file at a time: stop `make run` first, or
+the app's server refuses to start (the server log says so). `AWD_PORT` in the environment also sets the port
 (`open --env AWD_PORT=9009 …`).
 
 ## Version

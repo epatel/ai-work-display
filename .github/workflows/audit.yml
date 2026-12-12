@@ -2,14 +2,15 @@ name: Audit
 
 # Known vulnerabilities (PyPI advisory database via pip-audit) in the server's
 # dependencies (requirements.txt) and the optional Ask Claude extra
-# (requirements-ask.txt), resolved inside their ranges. Runs daily, since new
+# (requirements-ask.txt), resolved inside their ranges, and in the exact versions the
+# Mac app bundles (requirements-app.txt; not its Python itself). Runs daily, since new
 # advisories need no commit here. awd.py is standard library only.
 on:
   push:
     branches: [main]
-    paths: [requirements.txt, requirements-ask.txt, .github/requirements/audit.txt, .github/workflows/audit.yml]
+    paths: [requirements.txt, requirements-ask.txt, wrappers/macos/requirements-app.txt, .github/requirements/audit.txt, .github/workflows/audit.yml]
   pull_request:
-    paths: [requirements.txt, requirements-ask.txt, .github/requirements/audit.txt, .github/workflows/audit.yml]
+    paths: [requirements.txt, requirements-ask.txt, wrappers/macos/requirements-app.txt, .github/requirements/audit.txt, .github/workflows/audit.yml]
   schedule:
     - cron: "0 5 * * *"
   workflow_dispatch:
@@ -37,4 +38,8 @@ jobs:
       - name: pip-audit
         run: |
           "$RUNNER_TEMP/audit/bin/pip-audit" -r requirements.txt -r requirements-ask.txt \
+            --progress-spinner off --desc on
+      - name: pip-audit (Mac app)
+        run: |
+          "$RUNNER_TEMP/audit/bin/pip-audit" -r wrappers/macos/requirements-app.txt --disable-pip \
             --progress-spinner off --desc on

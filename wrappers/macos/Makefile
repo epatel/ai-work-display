@@ -2,6 +2,7 @@
 #   make            build build/Agent Work Display.app (signed ad hoc: this Mac only)
 #   make install    copy it to ~/Applications
 #   make open       build and launch it
+#   make check      build it, run the smoke test with its Python, start and quit it (CI runs it)
 #   make notarize   sign with Developer ID, notarize, staple and zip it for other Macs
 #   make upload     attach the notarized zip to the latest GitHub release (or TAG=vX.Y.Z)
 #   make bump       raise the patch number in VERSION (PART=minor or PART=major)
@@ -36,7 +37,7 @@ PY_URL     := https://github.com/astral-sh/python-build-standalone/releases/down
 PYTHON_DIR := $(BUILD)/python
 PY_READY   := $(BUILD)/.python-$(PY_VERSION)-$(PY_ARCH)
 
-.PHONY: all app install open notarize upload bump lock clean
+.PHONY: all app install open check notarize upload bump lock clean
 
 all: app
 
@@ -117,6 +118,9 @@ install: app
 
 open: app
 	open "$(APP)"
+
+check: app
+	./check.sh "$(APP)"
 
 # Notarizing reads .env (gitignored; KEY=value lines), or the same names from the command line:
 #   SIGNING_IDENTITY  "Developer ID Application: …" (default: the first one in the keychain)
