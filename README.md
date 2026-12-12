@@ -21,6 +21,9 @@ Agents ask questions with ready-made answers (one click to reply), write markdow
 **+ image** adds images to your message (or paste or drop them). Click one to draw on it with
 arrows, boxes, circles, a pen and text; **draw on it** does the same with an image an agent
 attached. The agent gets the image with and without your drawings.
+**Subagents** report too, when the agent that starts them passes on the command: they share
+their main agent's tab, and a row below the tabs switches between them. They only report.
+What you write there goes to the main agent.
 **ask for feedback** asks an agent to look back on its task list; its retrospective
 shows as a card you can copy.
 **detail** (brief · normal · full, next to the agent's state) sets how much the agent
@@ -162,7 +165,7 @@ All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on fi
 | PATCH | `/api/agents/{name}` | `{state?: working\|idle\|waiting\|done\|error, message?, goal?}` | Agent state (`state_ts` notes when it changed) |
 | GET | `/api/agents/{name}/feedback` | `?wait=SECONDS&peek=1&watch=1` | Read user messages; long-polls up to `wait`. `peek`: leave them unread until confirmed. `watch`: the agent's watch; a newer one replaces it (`{"replaced": true}`) |
 | POST | `/api/agents/{name}/feedback/read` | `{ids}` | Confirm messages the agent has shown; only then do they count as read |
-| POST | `/api/agents/{name}/feedback` | `{text, reply_to?, images?: [{name, data: base64, marked?: base64, drawings?}]}` | Send a message to the agent (`reply_to`: question id). Up to 6 PNG, JPEG, GIF or WebP images; `marked` is the image with the person's drawings, `drawings` says what they are |
+| POST | `/api/agents/{name}/feedback` | `{text, reply_to?, images?: [{name, data: base64, marked?: base64, drawings?}]}` | Send a message to the agent (`reply_to`: question id, or `false` if it answers none). Up to 6 PNG, JPEG, GIF or WebP images; `marked` is the image with the person's drawings, `drawings` says what they are |
 | GET | `/api/agents`, `/api/agents/{name}` | | Current state |
 | DELETE | `/api/agents/{name}` | | Remove the tab |
 | GET | `/instructions` | `?agent=NAME` (optional) | Agent instructions (markdown) with the awd command and a new session token |
@@ -173,6 +176,10 @@ Task statuses: `pending`, `in_progress`, `done`, `failed`, `skipped`, `blocked`.
 The state follows the activity: an agent call that does work (plan, task add, change or
 removal, log line, attachment, retrospective, reading messages) moves `idle`, `done` and
 `waiting` to `working`, except `waiting` while a question is open. Set the state last.
+
+A subagent (`awd --agent MAIN --sub NAME`) is the agent `MAIN:NAME`, and its calls send
+`X-AWD-Parent: MAIN` (URL-quoted). `MAIN` must exist. Its `parent` is `MAIN`; reading messages,
+asking questions and getting messages answer `400`. Removing `MAIN` removes its subagents.
 
 Agent calls may send `X-AWD-Session: TOKEN`; a call for a name that another live
 session owns gets `409`. Agent calls answer `{"ok": true, "unread": N, ...}`, so `awd` can tell the agent about
@@ -188,6 +195,7 @@ if exactly one is open.
 ## Files
 
 - `server.py`: the HTTP and WebSocket server, which stores state in `data/state.json` (versioned for migrations)
+- `origin.py`: refuses other websites and unknown host names
 - `static/index.html`: the page, with no build step
 - `static/markdown.js`: `esc()` and the markdown renderer used by the page
 - `static/images.js`, `static/annotate.js`: images in your messages, and drawing on them

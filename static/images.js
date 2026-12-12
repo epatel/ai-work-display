@@ -71,14 +71,14 @@ const Images = (() => {
   function forget(item) { URL.revokeObjectURL(item.img.src); URL.revokeObjectURL(item.preview); }
   function clear(sent = items) { sent.forEach(forget); items = items.filter((it) => !sent.includes(it)); show(); }
 
-  /** Send the images with the text; throws, and keeps them, when that fails. */
-  async function send(agent, text) {
+  /** Send the images with the message ({text, reply_to?}); throws, and keeps them, when that fails. */
+  async function send(agent, message) {
     const sent = [...items];
     const images = await Promise.all(sent.map(async (it) => ({
       name: it.name, data: await base64(it.blob),
       ...(it.marked && { marked: await base64(it.marked), drawings: Annotate.summary(it.shapes) }) })));
     const res = await fetch(`/api/agents/${encodeURIComponent(agent)}/feedback`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, images }) });
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...message, images }) });
     if (!res.ok) throw new Error(res.status === 413 ? "the images are too large together" : (await res.json().catch(() => ({}))).error || res.statusText);
     clear(sent);
   }

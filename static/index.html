@@ -37,6 +37,16 @@
   #conn.ok .dot { background: var(--green); }
   #conn.bad .dot { background: var(--red); }
 
+  #group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  #group button { display: flex; align-items: center; gap: 7px; padding: 3px 10px; border: 1px solid transparent; border-radius: 12px;
+    background: none; color: var(--dim); font: inherit; font-size: 12.5px; cursor: pointer; }
+  #group button:hover { color: var(--text); }
+  #group button.active { color: var(--text); border-color: var(--blue); background: #5aa9ff14; }
+  #group button.attention { color: var(--amber); }
+  #group .count, .tab .subs { font: 11px var(--mono); color: var(--faint); }
+  #group .dot { width: 7px; height: 7px; }
+  #group .older { font: 11px var(--mono); color: var(--faint); }
+
   main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
   #empty { grid-column: 1 / -1; display: grid; place-content: center; text-align: center; color: var(--dim); padding: 40px; }
   #empty code { font-family: var(--mono); background: var(--panel2); padding: 2px 6px; border-radius: 4px; color: var(--text); }
@@ -221,7 +231,7 @@
   .menu:hover { color: var(--text); border-color: var(--dim); }
   #remove:hover { color: var(--red); border-color: var(--red); }
   .tab-action + .tab-action { margin-left: 6px; }
-  .tab-action:first-of-type { margin-left: auto; }
+  .tab-action:first-of-type, .tab-action[hidden] + .tab-action { margin-left: auto; }
   .md-h { display: block; font-weight: 600; color: var(--text); margin-top: 6px; }
   .md-h:first-child { margin-top: 0; }
   .md-h1, .md-h2 { font-size: 1.08em; }
@@ -285,6 +295,7 @@
   <button class="menu" id="speak-btn" title="Read new activity aloud with a natural voice" aria-expanded="false" hidden>read aloud</button>
   <div id="conn"><span class="dot"></span><span>connecting</span></div>
 </header>
+<nav id="group" aria-label="Main agent and its subagents" hidden></nav>
 <div id="speak-panel" hidden></div>
 <div id="connect-panel" hidden>
   <div class="label">Connect a new agent</div>
@@ -365,7 +376,8 @@ function stateAge(ts) {
 }
 setInterval(() => stateAge(+$("state-age").dataset.ts || 0), 30 * 1000);
 
-function needsAttention(a) { return a.state === "waiting" || a.state === "error"; }
+// A failed subagent is for its main agent to handle.
+function needsAttention(a) { return !a.parent && (a.state === "waiting" || a.state === "error"); }
 
 function connect() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
@@ -376,7 +388,7 @@ function connect() {
     if (msg.type === "usage") { usage = msg.usage; renderUsage(); return; }  // often: meters only
     if (msg.type === "snapshot") { usage = msg.usage || usage; agents = msg.agents; stickToBottom = true; Speak.seen(agents); $("fb-mode").hidden = !msg.features?.ask; if (!msg.features?.ask) setMode("agent"); }
     else if (msg.type === "agent") { agents[msg.agent.name] = msg.agent; Speak.update(msg.agent, current, Object.keys(agents).length > 1); }
-    else if (msg.type === "removed") delete agents[msg.name];
+    else if (msg.type === "removed") { for (const n of [msg.name, ...subsOf(msg.name)]) delete agents[n]; }
     else if (msg.type === "error") console.warn(msg.error);
     render();
   };
@@ -387,17 +399,55 @@ function setConn(ok) {
   $("fb").querySelector("button").disabled = !ok;
 }
 
+// ---- tab groups: a main agent and its subagents share a tab; a row below the tabs switches
+var showOlder = false;  // var: render() can run before this line
+const subsOf = (name) => Object.keys(agents).filter((n) => agents[n].parent === name);
+const mainOf = (name) => agents[name]?.parent || name;
+const subName = (name) => name.slice(agents[name].parent.length + 1);
+const groupUpdated = (name) => Math.max(...[name, ...subsOf(name)].map((n) => agents[n].updated));
+/** Subagents not heard from since the main agent's current plan replaced a finished one. */
+const isOlder = (name) => agents[name].updated < (agents[agents[name].parent].plans.at(-1)?.ended ?? 0);
+function doneCount(a) {
+  const l = leaves(a.tasks);
+  return l.length ? `<span class="count">${l.filter((t) => t.status === "done").length}/${l.length}</span>` : "";
+}
+function tabButton(n) {
+  const a = agents[n], subs = subsOf(n), running = subs.filter((s) => agents[s].state === "working" && !isOlder(s)).length;
+  const cls = `${n === mainOf(current) ? "active" : ""} ${needsAttention(a) ? "attention" : ""}`;
+  return `<button class="tab ${cls}" data-name="${esc(n)}"><span class="dot ${esc(a.state)}"></span>${esc(n)}${doneCount(a)}${
+    running ? `<span class="subs" title="${running} subagent${running > 1 ? "s" : ""} working">+${running}</span>` : ""}</button>`;
+}
+function groupButton(n, label) {
+  const a = agents[n], cls = `${n === current ? "active" : ""} ${needsAttention(a) ? "attention" : ""}`;
+  return `<button type="button" class="${cls}" data-name="${esc(n)}" title="${esc(a.goal)}"><span class="dot ${esc(a.state)}"></span>${esc(label)}${doneCount(a)}</button>`;
+}
+function renderGroup() {
+  const main = mainOf(current), subs = current ? subsOf(main).sort((a, b) => agents[a].created - agents[b].created) : [];
+  const older = subs.filter((n) => isOlder(n) && n !== current);
+  const shown = showOlder ? subs : subs.filter((n) => !older.includes(n));
+  $("group").hidden = !subs.length;
+  $("group").innerHTML = !subs.length ? "" : groupButton(main, "main agent") + shown.map((n) => groupButton(n, subName(n))).join("") +
+    (older.length ? `<button type="button" class="older">${showOlder ? "hide earlier" : `${older.length} earlier`}</button>` : "");
+}
+function openAgent(name) {
+  current = name; localStorage.setItem("awd-tab", current);
+  $("events-scroll").scrollTop = 1e9; render(); $("events-scroll").scrollTop = 1e9;
+}
+/** Where a message goes, and as what: one written while looking at a subagent goes to its
+    main agent, the only one that reads messages, and never counts as an answer. */
+function addressed(text) {
+  const sub = agents[current].parent;
+  return sub ? [sub, { text: `About the subagent "${subName(current)}": ${text || "see the image"}`, reply_to: false }] : [current, { text }];
+}
+
 function render() {
-  const names = Object.keys(agents).sort((a, b) => agents[b].updated - agents[a].updated);
+  const names = Object.keys(agents).filter((n) => mainOf(n) === n).sort((a, b) => groupUpdated(b) - groupUpdated(a));
   if (!agents[current]) current = names[0];
   const has = !!current;
   $("empty").hidden = has; $("plan-col").hidden = !has; $("activity-col").hidden = !has;
-  $("tabs").innerHTML = names.map((n) => {
-    const a = agents[n], l = leaves(a.tasks), d = l.filter((t) => t.status === "done").length;
-    return `<button class="tab ${n === current ? "active" : ""} ${needsAttention(a) ? "attention" : ""}" data-name="${esc(n)}">
-      <span class="dot ${esc(a.state)}"></span>${esc(n)}${l.length ? `<span class="count">${d}/${l.length}</span>` : ""}</button>`;
-  }).join("");
-  const attention = names.some((n) => needsAttention(agents[n]));
+  $("tabs").innerHTML = names.map(tabButton).join("");
+  renderGroup();
+  const attention = Object.values(agents).some(needsAttention);
   document.title = (attention ? "● " : "") + "Agent Work Display";
   setFavicon(attention);
   if (has) renderAgent(agents[current]);
@@ -439,9 +489,9 @@ function paceText(mark) {
   return mark.projected == null ? gone : `${gone}; at this pace ${Math.round(mark.projected)}% by the reset`;
 }
 function renderUsage() {
-  const out = [], limits = usage?.limits, ctx = current && usage?.contexts?.[current];
+  const out = [], limits = usage?.limits, owner = mainOf(current), ctx = owner && usage?.contexts?.[owner];
   if (ctx) out.push(meter("context", ctx.used_percentage,
-    `${current}: ${ctx.used_percentage}% of the context window used` + (ctx.model ? ` (${ctx.model})` : ""), ctx.ts));
+    `${owner}: ${ctx.used_percentage}% of the context window used` + (ctx.model ? ` (${ctx.model})` : ""), ctx.ts));
   for (const [key, label, name] of [["five_hour", "5h", "5-hour"], ["seven_day", "7d", "weekly"]]) {
     const w = limits?.[key];
     if (w?.used_percentage == null || (w.resets_at && w.resets_at * 1000 < Date.now())) continue;
@@ -571,6 +621,8 @@ async function loadTextPreviews() {
 
 function renderAgent(a) {
   $("goal").textContent = a.goal;
+  $("detail").hidden = $("ask-retro").hidden = !!a.parent;  // a subagent only reports
+  $("remove").textContent = a.parent ? "remove subagent" : "remove tab";
   $("status-line").firstElementChild.className = `dot ${esc(a.state)}`;
   stateAge(a.state_ts);
   document.querySelectorAll("#detail button").forEach((b) => b.setAttribute("aria-checked", b.dataset.detail === (a.detail || "normal")));
@@ -581,7 +633,8 @@ function renderAgent(a) {
   $("question").hidden = !banner.length && !legacy;
   $("question").innerHTML = legacy ? `<div class="q">Agent is waiting: ${esc(a.message)}</div>`
     : banner.map((q) => questionBox(q, true)).join("");
-  $("fb-text").placeholder = mode === "ask" ? PLACEHOLDER.ask : open.length === 1 ? `Answer: ${open[0].text}` : PLACEHOLDER.agent;
+  $("fb-text").placeholder = mode === "ask" ? PLACEHOLDER.ask : a.parent ? `Message the main agent about ${subName(a.name)}…`
+    : open.length === 1 ? `Answer: ${open[0].text}` : PLACEHOLDER.agent;
 
   const l = leaves(a.tasks), n = l.length || 1;
   const counts = {}; for (const t of l) counts[t.status] = (counts[t.status] || 0) + 1;
@@ -591,7 +644,8 @@ function renderAgent(a) {
 
   const byTask = {}; for (const q of open) if (q.task) byTask[q.task] = q;
   const filesByTask = {};
-  for (const f of a.attachments || []) if (f.task) (filesByTask[f.task] ??= []).push(f);
+  const planStart = a.plans.at(-1)?.ended ?? 0;  // a new plan reuses task ids: leave out files of earlier ones
+  for (const f of a.attachments || []) if (f.task && f.ts > planStart) (filesByTask[f.task] ??= []).push(f);
   $("tasks").innerHTML = a.tasks.length ? taskList(a.tasks, byTask, filesByTask) : `<li class="none">No tasks yet.</li>`;
 
   // Follow the newest activity, unless the person scrolled up to read. A fresh load starts at the bottom.
@@ -726,8 +780,12 @@ function eventRow(e, ctx) {
 
 $("tabs").addEventListener("click", (e) => {
   const tab = e.target.closest(".tab"); if (!tab) return;
-  current = tab.dataset.name; localStorage.setItem("awd-tab", current);
-  $("events-scroll").scrollTop = 1e9; render(); $("events-scroll").scrollTop = 1e9;
+  openAgent(tab.dataset.name);
+});
+$("group").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.name) return openAgent(b.dataset.name);
+  showOlder = !showOlder; renderGroup();
 });
 // The message box either messages the agent, or asks Claude about the agent's progress
 // (answered on the server from this page's data; the agent is not interrupted).
@@ -754,18 +812,20 @@ $("fb").addEventListener("submit", async (e) => {
   const text = $("fb-text").value.trim();
   const withImages = mode === "agent" && Images.count > 0;
   if ((!text && !withImages) || !current || ws.readyState !== 1) return;
+  const [to, message] = addressed(text);
   if (mode === "ask") {
     try { await askClaude(text); } catch (err) { $("fb-text").placeholder = `Could not ask: ${err.message}`; return; }
   } else if (withImages) {
     const button = $("fb").querySelector("button.send");
     if (button.disabled) return;  // already sending
     button.disabled = true;
-    try { await Images.send(current, text); }
+    try { await Images.send(to, message); }
     catch (err) { Images.show(`Could not send: ${err.message}`); return; }
     finally { button.disabled = false; }
   } else {
-    ws.send(JSON.stringify({ type: "feedback", agent: current, text }));
+    ws.send(JSON.stringify({ type: "feedback", agent: to, ...message }));
   }
+  if (mode === "agent" && to !== current) openAgent(to);  // show where the message went
   $("fb-text").value = ""; $("fb-text").style.height = "";
   $("events-scroll").scrollTop = 1e9;
 });

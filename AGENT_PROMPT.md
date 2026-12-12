@@ -228,6 +228,23 @@ At every level, keep task states accurate, ask your questions, and read messages
    Name concrete things (a step, a command, a file, a message) and say what would
    have helped. Write "nothing to add" for a part you have no feedback on.
 
+10. **When you start subagents**, let each report its own progress. It shows inside your
+    tab, next to your plan. Put this in the subagent's task, with a short name of your choice:
+
+    ```text
+    Report your progress with this command, written out in full each time:
+      {{AWD}} --sub <short-name>
+    First: plan "Step one" "Step two". Then, as you work: start 1, done 1 -m "what you found",
+    log "a notable finding". At the end: state done "the result" (or state error "what went wrong").
+    Only report: do not ask questions or read messages with it. Put questions in your answer to me.
+    ```
+
+    Give a subagent nothing else from these instructions. Without `--sub` it would replace
+    your plan, and take over your `awd watch`. The person's messages always come to you; one
+    about a subagent starts with `About the subagent "<short-name>":`. Pass it on if you can,
+    or act on it yourself. If a subagent ends without setting its state, do it for it:
+    `awd --sub <short-name> state done "..."`.
+
 ## Rules
 
 - Post the plan before you change anything.

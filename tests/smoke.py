@@ -99,6 +99,7 @@ def run(tmp: str) -> None:
         earlier_plans(base)
         limits_are_kept(base)
         images(base)
+        subagents(base)
         protocol(base, tmp)
     finally:
         server.terminate()
@@ -181,6 +182,30 @@ def images(base: str) -> None:
         shutil.rmtree(folder)
     bad = {"text": "x", "images": [{"name": "x.png", "data": b64(b"<svg onload=alert(1)>")}]}
     check(status(feedback, {"Content-Type": "application/json"}, bad) == 400, "a file that is not an image is refused")
+
+
+def subagents(base: str) -> None:
+    def awd(*args: str, session: str = "m") -> subprocess.CompletedProcess:
+        return subprocess.run([PY, str(ROOT / "awd.py"), "--url", base, "--agent", "lead", "--session", session, *args],
+                              capture_output=True, text=True, timeout=30)
+    check("must report before" in awd("--sub", "tests", "log", "hi").stderr, "a subagent needs a main agent")
+    awd("plan", "Main work")
+    for args in (("plan", "Sub work"), ("start", "1"), ("log", "found it"), ("done", "1"), ("state", "done")):
+        check(awd("--sub", "tests", *args).returncode == 0, f"a subagent can report: {args[0]}")
+    agents = get(base + "/api/agents")
+    sub = agents["lead:tests"]
+    check(sub["parent"] == "lead" and sub["tasks"][0]["status"] == "done", "a subagent has its own plan, tied to the main agent")
+    check([t["title"] for t in agents["lead"]["tasks"]] == ["Main work"], "the main agent's plan is untouched")
+    post(base + "/api/agents/lead/feedback", {"text": "for the main agent"})
+    for args in (("feedback",), ("watch",), ("ask", "Which?"), ("log", "Which?", "--level", "question")):
+        check("a subagent cannot" in awd("--sub", "tests", *args).stderr, f"a subagent cannot use {args[0]}")
+    check("for the main agent" in awd("feedback").stdout, "the main agent still gets the message")
+    check(awd("--sub", "tests", "log", "x", session="other").returncode != 0, "another session cannot report as a subagent")
+    awd("ask", "Go on?", "--options", "Yes")
+    post(base + "/api/agents/lead/feedback", {"text": "About tests", "reply_to": False})
+    check(get(base + "/api/agents/lead")["questions"][0]["answer"] is None, "a message can leave the open question open")
+    awd("remove")
+    check("lead:tests" not in get(base + "/api/agents"), "removing the main agent removes its subagents")
 
 
 def protocol(base: str, tmp: str) -> None:

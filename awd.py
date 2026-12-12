@@ -27,6 +27,7 @@ Examples:
   awd.py retro - < retro.md             # when asked: how the work went, and feedback
   awd.py statusline [--then CMD]        # as Claude Code's statusLine: limits on the page
   awd.py state done "All finished"
+  awd.py --sub tests plan "Run the tests"   # a subagent of --agent, inside its tab; it can only report
 
 Every call prints "ok", and a NOTE when the person has sent messages you have not read.
 """
@@ -65,6 +66,7 @@ def server_url() -> str:
 
 
 SESSION = os.environ.get("AWD_SESSION", "")
+PARENT = None  # with --sub: the agent this subagent works for
 
 
 class AwdError(Exception):
@@ -76,15 +78,22 @@ class AwdError(Exception):
         self.status = status
 
 
-def call(method: str, path: str, data: dict | None = None, timeout: float = 30) -> dict:
-    url = server_url() + path
-    payload = json.dumps(data).encode() if data is not None else None
+def call_headers() -> dict:
+    """Who is calling."""
     headers = {"Content-Type": "application/json", "X-AWD-Cwd": os.getcwd()}  # matches the status line's folder
     if SESSION:
         headers["X-AWD-Session"] = SESSION
+    if PARENT:
+        headers["X-AWD-Parent"] = urllib.parse.quote(PARENT, safe="")
     if os.environ.get("CLAUDE_CODE_SESSION_ID"):  # matches the status line's session_id
         headers["X-AWD-Claude-Session"] = os.environ["CLAUDE_CODE_SESSION_ID"]
-    req = urllib.request.Request(url, data=payload, method=method, headers=headers)
+    return headers
+
+
+def call(method: str, path: str, data: dict | None = None, timeout: float = 30) -> dict:
+    url = server_url() + path
+    payload = json.dumps(data).encode() if data is not None else None
+    req = urllib.request.Request(url, data=payload, method=method, headers=call_headers())
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read() or b"{}")
@@ -341,6 +350,7 @@ STATUS_COMMANDS = [("start", "in_progress"), ("done", "done"), ("fail", "failed"
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="awd", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--agent", default=os.environ.get("AWD_AGENT"), help="agent name (default $AWD_AGENT)")
+    p.add_argument("--sub", metavar="NAME", help="report as a subagent of --agent, inside its tab")
     p.add_argument("--url", help="server URL (default: the server this copy belongs to, $AWD_URL or http://127.0.0.1:8765)")
     p.add_argument("--session", default=SESSION, help="agent session token from the served instructions (default $AWD_SESSION)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -425,9 +435,12 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     if not a.agent and not getattr(a, "no_agent", False):
         p.error("set AWD_AGENT or pass --agent NAME")
-    global SERVER, SESSION
+    global SERVER, SESSION, PARENT
     SERVER, SESSION = a.url, a.session
-    base = "/api/agents/" + urllib.parse.quote(a.agent or "", safe="")
+    name = a.agent or ""
+    if a.sub:
+        PARENT, name = name, f"{name}:{a.sub}"
+    base = "/api/agents/" + urllib.parse.quote(name, safe="")
     try:
         return a.func(a, base) or 0
     except AwdError as e:

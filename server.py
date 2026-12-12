@@ -14,14 +14,12 @@ import asyncio
 import base64
 import binascii
 import codecs
-import ipaddress
 import json
 import mimetypes
 import os
 import re
 import shlex
 import shutil
-import socket
 import time
 import urllib.parse
 import uuid
@@ -30,6 +28,7 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 
 import ask
+from origin import own_hosts, site_guard
 
 try:
     import fcntl
@@ -44,6 +43,7 @@ MAX_PLANS = 20  # earlier plans kept per agent
 MAX_PLAN_LOG = 300  # activity entries kept with each earlier plan
 PLAN_LOG_KINDS = {"log", "feedback", "retro", "attachment", "ask"}  # what was said, not each task change
 FINISHED = {"done", "skipped", "failed"}
+MAX_SUBAGENTS = 30  # per agent; the oldest finished ones make room
 MAX_ATTACHMENT = 10 * 1024 * 1024
 MAX_BODY = 60 * 1024 * 1024  # a message may carry several images, as base64 (~4/3 the size)
 MAX_IMAGES = 6  # per message
@@ -56,6 +56,10 @@ IMAGE_SUFFIX = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", 
 # share a tab. Another session may take the name over once the owner is done, stopped
 # with an error, or has not been heard from for TAKEOVER_AFTER seconds.
 SESSION_HEADER = "X-AWD-Session"
+# A subagent's calls (awd --sub) name the agent it works for in this header, URL-quoted.
+# It is stored as an agent of its own, "main:sub", with "parent" set. It can only report:
+# the person's messages and questions stay with the main agent.
+PARENT_HEADER = "X-AWD-Parent"
 TAKEOVER_AFTER = 30 * 60
 # Attached files are served under this policy: an attached SVG or HTML file cannot run
 # scripts or load anything on this origin, even when opened directly.
@@ -154,8 +158,16 @@ def migrate_10_to_11(data: dict) -> dict:
     return data
 
 
+def migrate_11_to_12(data: dict) -> dict:
+    """Version 12 adds subagents: parent is the name of the agent one works for."""
+    for agent in data.get("agents", {}).values():
+        agent.setdefault("parent", None)
+    return data
+
+
 MIGRATIONS = [migrate_0_to_1, migrate_1_to_2, migrate_2_to_3, migrate_3_to_4, migrate_4_to_5, migrate_5_to_6,
-              migrate_6_to_7, migrate_7_to_8, migrate_8_to_9, migrate_9_to_10, migrate_10_to_11]
+              migrate_6_to_7, migrate_7_to_8, migrate_8_to_9, migrate_9_to_10, migrate_10_to_11,
+              migrate_11_to_12]
 STATE_VERSION = len(MIGRATIONS)
 
 
@@ -226,6 +238,7 @@ class Store:
                                        content_type="application/json")
             self.agents[name] = {
                 "name": name,
+                "parent": None,
                 "state": "idle",
                 "state_ts": now(),
                 "detail": "normal",
@@ -271,8 +284,13 @@ class Store:
             return False
         for att in agent.get("attachments", []):
             (self.media / att["id"]).unlink(missing_ok=True)
+        for sub in self.subagents(name):
+            self.remove_agent(sub["name"])
         self.save()
         return True
+
+    def subagents(self, name: str) -> list[dict]:
+        return [agent for agent in self.agents.values() if agent["parent"] == name]
 
     def add_file(self, agent: dict, att: dict, raw: bytes) -> None:
         self.media.mkdir(parents=True, exist_ok=True)
@@ -651,6 +669,11 @@ async def post_answered(request):
     return ok(agent, id=question["id"])
 
 
+def main_agent_only(agent: dict, what: str) -> None:
+    if agent["parent"]:
+        raise BadRequest(f"a subagent cannot {what}")
+
+
 def valid_option(o) -> bool:
     return isinstance(o, str) and bool(o.strip())
 
@@ -668,6 +691,7 @@ def parse_question(data: dict) -> dict:
 
 def add_question(store: Store, agent: dict, question: dict) -> str:
     """question: {"text", "options", "task"} as parse_question returns it."""
+    main_agent_only(agent, "ask the person: give the question to the main agent")
     qid = uuid.uuid4().hex[:8]
     text, task = question["text"], question["task"]
     agent["questions"].append({"id": qid, "ts": now(), **question, "answer": None, "answered": None})
@@ -900,7 +924,7 @@ async def get_feedback(request):
     """
     store = request.app["store"]
     name = request.match_info["name"]
-    store.agent(name)
+    main_agent_only(store.agent(name), "read messages: they go to the main agent")
     watch_id = uuid.uuid4().hex if request.query.get("watch") in {"1", "true"} else None
     pending = await wait_for_feedback(store, name, parse_wait(request.query.get("wait", 0)), watch_id)
     if pending is None:
@@ -1004,7 +1028,10 @@ async def post_feedback(request):
 
 
 def answer_question(agent: dict, reply_to) -> dict | None:
-    """Mark the question answered. A free reply answers the only open question, if there is one."""
+    """Mark the question answered. A free reply answers the only open question, if there
+    is one; reply_to=False says the message is no answer."""
+    if reply_to is False:
+        return None
     pending = open_questions(agent)
     if reply_to is None:
         return pending[0] if len(pending) == 1 else None
@@ -1044,7 +1071,7 @@ async def post_detail(request):
 
 
 async def add_feedback(store: Store, name: str, data: dict) -> None:
-    """data: {"text", "reply_to"?: question id, "images"?: see parse_images}"""
+    """data: {"text", "reply_to"?: question id, false for none, "images"?: see parse_images}"""
     text = str(data.get("text", "")).strip()
     images = parse_images(data.get("images") or [])
     if images and not text:
@@ -1052,6 +1079,7 @@ async def add_feedback(store: Store, name: str, data: dict) -> None:
     if not text:
         raise BadRequest("text is required")
     agent = store.agent(name)
+    main_agent_only(agent, "get messages: send them to the main agent")
     question = answer_question(agent, data.get("reply_to"))
     await deliver(store, agent, {"text": text, "images": store_images(store, agent, images)}, question)
 
@@ -1142,6 +1170,8 @@ async def remember_cwd(request, handler):
     """awd sends the folder it runs in and its Claude Code session id, if any: a status
     line from that session (or, without one, from that folder) is this agent's."""
     cwd, name = request.headers.get("X-AWD-Cwd"), request.match_info.get("name")
+    if PARENT_HEADER in request.headers:  # the status line is the main agent's
+        return await handler(request)
     if cwd and name:
         request.app["store"].cwds[name] = (cwd, now())
     claude_session = request.headers.get("X-AWD-Claude-Session")
@@ -1181,52 +1211,34 @@ async def session_guard(request, handler):
     return response
 
 
-def own_hosts(extra=()) -> set[str]:
-    """Names this server answers to, besides IP addresses (see known_host)."""
-    machine = socket.gethostname().lower().removesuffix(".local")
-    return {"localhost", machine, f"{machine}.local", *(h.lower() for h in extra)}
-
-
-def known_host(host: str, names: set[str]) -> bool:
-    """Whether a Host header names this server. Another website can point its own domain
-    at 127.0.0.1 (DNS rebinding) and then counts as the same origin; it cannot do that
-    with an IP address or with one of our names."""
-    try:
-        name = urllib.parse.urlsplit(f"//{host}").hostname or ""
-    except ValueError:
-        return False
-    if name in names:
-        return True
-    try:
-        ipaddress.ip_address(name)
-    except ValueError:
-        return False
-    return True
-
-
-def from_other_site(request) -> bool:
-    """Whether a browser sent this request for another site. awd and curl send neither
-    header. Sec-Fetch-Site covers requests without an Origin, such as an image tag;
-    following a link to the page itself is fine."""
-    origin = request.headers.get("Origin")
-    if origin is not None and origin.lower().partition("://")[2] != request.host.lower():
-        return True
-    if request.headers.get("Sec-Fetch-Site", "none") in {"none", "same-origin"}:
-        return False
-    return request.path != "/" or request.headers.get("Sec-Fetch-Dest") != "document"
-
-
 @web.middleware
-async def site_guard(request, handler):
-    """There is no login, so keep other websites in the person's browser out: they could
-    otherwise read the agents' work and send the agents messages."""
-    if not known_host(request.headers.get("Host", "localhost"), request.app["hosts"]):
-        error = "unknown host name; to use it, start the server with --allow-host NAME"
-    elif from_other_site(request):
-        error = "requests from other websites are refused"
-    else:
-        return await handler(request)
-    return web.json_response({"error": error}, status=403)
+async def subagent_guard(request, handler):
+    """Tie a subagent to the agent it works for. Whoever may use the main agent's name may
+    use its subagents' names."""
+    parent, name = urllib.parse.unquote(request.headers.get(PARENT_HEADER, "")), request.match_info.get("name")
+    if parent and name:
+        store, token = request.app["store"], request.headers.get(SESSION_HEADER, "")
+        main = store.agents.get(parent)
+        if main is None or main["parent"]:
+            raise BadRequest(f"no main agent {parent!r}: it must report before its subagents do")
+        if not can_use(main, token):
+            raise refuse(main, parent)
+        main["seen"] = now()  # it is alive while its subagents work
+        await attach_subagent(store, main, name)
+        store.agents[name]["session"] = token or None
+    return await handler(request)
+
+
+async def attach_subagent(store: Store, main: dict, name: str) -> None:
+    if name not in store.agents:
+        subs = store.subagents(main["name"])
+        finished = sorted((s for s in subs if s["state"] in {"done", "error"}), key=lambda s: s["updated"])
+        for old in finished[:max(0, len(subs) + 1 - MAX_SUBAGENTS)]:
+            store.remove_agent(old["name"])
+            await store.broadcast({"type": "removed", "name": old["name"]})
+        store.agent(name)["parent"] = main["name"]
+    if store.agents[name]["parent"] != main["name"]:
+        raise BadRequest(f"the name {name!r} is used by an agent that is not a subagent of {main['name']!r}")
 
 
 def place_awd(copy: Path | None, url: str) -> Path:
@@ -1251,7 +1263,7 @@ def place_awd(copy: Path | None, url: str) -> Path:
 
 def make_app(state_path: Path, allow_hosts=()) -> web.Application:
     app = web.Application(client_max_size=MAX_BODY,
-                          middlewares=[site_guard, remember_cwd, session_guard])
+                          middlewares=[site_guard, remember_cwd, subagent_guard, session_guard])
     app["hosts"] = own_hosts(allow_hosts)
     app["awd"] = ROOT / "awd.py"
     app["store"] = Store(state_path)

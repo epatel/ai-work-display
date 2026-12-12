@@ -96,7 +96,7 @@ const Speak = (() => {
     const fresh = agent.events.filter((e) => e.ts > since);
     if (fresh.length) lastSeen[agent.name] = fresh[fresh.length - 1].ts;
     if (!listening(agent.name, current)) return;
-    const name = agent.name.replace(/[-_]/g, " ");
+    const name = agent.name.replace(/[-_:]/g, " ");
     for (const e of fresh.slice(-5)) {  // a burst: only the last few
       const text = line(e);
       if (text) say(e.kind === "state" ? `${name} ${text}` : many ? `${name}. ${text}` : text);

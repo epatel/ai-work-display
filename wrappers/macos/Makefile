@@ -23,7 +23,7 @@ APP       := $(BUILD)/$(APP_NAME).app
 STAGE     := $(BUILD)/stage.app
 SOURCES   := $(wildcard Sources/*.swift)
 ICON_SVG  := $(REPO)/static/favicon.svg
-SERVER_FILES := server.py ask.py awd.py AGENT_PROMPT.md
+SERVER_FILES := server.py origin.py ask.py awd.py AGENT_PROMPT.md
 
 # The bundled Python. To upgrade, change the release and version, and both checksums
 # (the sha256 of each install_only_stripped tarball, shown on the release page).
