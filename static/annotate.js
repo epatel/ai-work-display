@@ -74,7 +74,7 @@ const Annotate = (() => {
     pen(c, s) { c.beginPath(); s.points.forEach((p) => c.lineTo(p.x, p.y)); c.stroke(); },
     text(c, s) {
       c.font = `600 ${s.size}px ${FONT}`; c.textBaseline = "middle";
-      c.strokeStyle = s.color === "#000000" ? "#fff" : "#000"; c.lineWidth = s.size / 5;  // readable on any image
+      c.strokeStyle = ["#ffffff", "#ffcc00"].includes(s.color) ? "#000" : "#fff"; c.lineWidth = s.size / 6;  // readable on any image
       s.text.split("\n").forEach((line, i) => {
         const y = s.y + (i + .5) * s.size * 1.3;
         c.strokeText(line, s.x, y); c.fillText(line, s.x, y);

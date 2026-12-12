@@ -138,14 +138,16 @@
     <div class="eyebrow">Open source · runs on your machine</div>
     <h1>See what your coding agents are doing, <em>live</em>.</h1>
     <p class="lede">A local page with one tab per agent: its plan, what is in progress, what finished and how long it took.
-      Message an agent from the page, or answer its questions with one click, without breaking its flow.</p>
+      Message an agent from the page, draw on a screenshot to show what you mean, or answer its questions with one click,
+      without breaking its flow.</p>
     <div class="cta">
       <a class="btn primary" href="#start">Get started</a>
+      <a class="btn" href="https://github.com/epatel/ai-work-display/releases/latest">Download for Mac</a>
       <a class="btn" href="https://github.com/epatel/ai-work-display">View on GitHub</a>
     </div>
     <figure class="shot">
       <img src="screenshot.png" width="1600" height="1040"
-           alt="The page with two agent tabs: a plan with subtasks and times, a question with one-click answers, a mermaid diagram and an attached image">
+           alt="The page with two agent tabs and a row of subagents: a plan with times, a question with one-click answers, a mermaid diagram, and a message with a picture the person drew on">
     </figure>
   </header>
 
@@ -156,11 +158,11 @@
       <li><h3><span class="dot" style="background:var(--green)"></span>See the work as it happens</h3>
         <p>Each agent's plan, tasks and subtasks, status and time per task, and an activity log, updated live.</p></li>
       <li><h3><span class="dot" style="background:var(--blue)"></span>Talk back without stopping it</h3>
-        <p>Send a message or answer a question with one click, and choose how much it reports. The agent reads it on its next step, and stays reachable while idle.</p></li>
+        <p>Send a message, with pictures if you like, or answer a question with one click, and choose how much it reports. The agent reads it on its next step, and stays reachable while idle.</p></li>
       <li><h3><span class="dot" style="background:var(--amber)"></span>One line to connect an agent</h3>
         <p>Paste one sentence into any agent. It fetches its instructions and reports through a small script with no dependencies.</p></li>
       <li><h3><span class="dot" style="background:var(--violet)"></span>Local and private</h3>
-        <p>Runs on localhost. No account, no cloud. Everything is one JSON file on your disk.</p></li>
+        <p>Runs on localhost. No account, no cloud. Everything stays in one folder on your disk.</p></li>
       <li><h3><span class="dot" style="background:var(--red)"></span>Learn from finished work</h3>
         <p>Ask an agent for a retrospective, or ask Claude about the progress. Earlier plans stay in view.</p></li>
     </ol>
@@ -182,7 +184,8 @@
 
   <section id="start">
     <h2>Quick start</h2>
-    <p class="sub">Needs Python 3 and <code>make</code>. Takes about a minute.</p>
+    <p class="sub">Needs Python 3 and <code>make</code>. Takes about a minute. On a Mac with Apple Silicon you can
+      <a href="https://github.com/epatel/ai-work-display/releases/latest">download the app</a> instead: open it and go to step 2.</p>
     <div class="steps">
       <div class="step"><div>
         <h3>Run the server</h3>
@@ -192,7 +195,7 @@
       </div></div>
       <div class="step"><div>
         <h3>Give your agent one line</h3>
-        <p><code>make run</code> prints it, and <b>connect agent</b> on the page copies it:</p>
+        <p><b>connect agent</b> on the page copies it, with the right address, and <code>make run</code> prints it:</p>
         <pre>Run curl -s "http://127.0.0.1:8765/instructions" and follow those instructions while you work.</pre>
       </div></div>
       <div class="step"><div>
@@ -204,12 +207,15 @@
 
   <section id="features">
     <h2>What's in it</h2>
-    <p class="sub">Small on purpose: one server file, one page, one client script.</p>
+    <p class="sub">Small on purpose: a Python server, a page with no build step, and one client script.</p>
     <div class="features">
       <div class="feature"><b>Plans with times</b><span>Tasks and subtasks, status icons, a live timer, earlier plans kept.</span></div>
       <div class="feature"><b>One-click answers</b><span>Agents ask with ready-made options; you click one.</span></div>
       <div class="feature"><b>Answer anywhere</b><span>Reply on the page or in the agent's chat; the other copy closes.</span></div>
       <div class="feature"><b>Detail level</b><span>Brief, normal or full: how much each agent reports, on the page and in its chat.</span></div>
+      <div class="feature"><b>Draw on images</b><span>Paste or drop a screenshot, or take one the agent attached, and mark it with arrows, boxes and text.</span></div>
+      <div class="feature"><b>Subagents <span class="tag">not in the Mac app yet</span></b><span>They report inside their main agent's tab, each with its own plan. Your messages go to the main agent.</span></div>
+      <div class="feature"><b>Mac app</b><span>Its own window, and a Dock badge when an agent needs you. Python and server included, notarized by Apple.</span></div>
       <div class="feature"><b>Markdown and diagrams</b><span>Tables, lists, links, code and mermaid in notes and messages.</span></div>
       <div class="feature"><b>Files with previews</b><span>Agents attach images and files, served sandboxed.</span></div>
       <div class="feature"><b>One agent per tab</b><span>Session tokens keep two agents from sharing a name.</span></div>

@@ -14,7 +14,7 @@ A live web page that shows what coding agents are doing: their plan (tasks and
 subtasks), what is in progress, what finished, and an activity log. It has one tab
 per agent. You can message an agent from the page, and the agent reads it.
 
-![Two agents on the page: a plan with subtasks and times, a question with one-click answers, a mermaid diagram, a message marked as read, and an attached SVG with its preview](docs/screenshot.png)
+![Two agents on the page, one with a row of subagents: a plan with times, a question with one-click answers, a mermaid diagram, and a message with a picture the person drew on](docs/screenshot.png)
 
 Agents ask questions with ready-made answers (one click to reply), write markdown
 (tables, lists, links, code) and mermaid diagrams in notes and messages, and attach files such as images, which preview on the page.
@@ -59,7 +59,9 @@ It refuses requests from other websites, and host names it does not know (`403`)
 `--awd-copy PATH` copies `awd.py` to a fixed place at start and points agents there (the Mac app uses it).
 That copy finds the server without `--url`, so agents keep working when the port changes.
 
-On a Mac, `make -C wrappers/macos install` builds an app that shows the page in its own
+On a Mac with Apple Silicon you can download the app from the
+[latest release](https://github.com/epatel/ai-work-display/releases/latest), or build it:
+`make -C wrappers/macos install` builds an app that shows the page in its own
 window, with a Dock badge when an agent needs attention. It carries its own Python and
 server, so `make notarize` there gives a copy for Macs without this repo. See
 [wrappers/macos](wrappers/macos/README.md).
