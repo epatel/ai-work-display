@@ -4,9 +4,12 @@ import Foundation
 /// copy of server.py (Contents/Resources/python and .../server); state and attachments
 /// live in Application Support. A server already listening on the port (for example
 /// `make run` in the repo) is used as is and left running on quit; one this app started
-/// is stopped on quit.
+/// is stopped on quit. When another program holds the port, the next ones are tried.
 final class Server {
-    let port: Int
+    /// The port asked for; `port` is the one in use once start() succeeds.
+    let preferredPort: Int
+    private(set) var port: Int
+    private static let portsToTry = 10
     let stateURL: URL
     let logURL: URL
     private var process: Process?
@@ -15,6 +18,7 @@ final class Server {
     var baseURL: URL { URL(string: "http://127.0.0.1:\(port)/")! }
 
     init(port: Int, stateURL: URL) {
+        self.preferredPort = port
         self.port = port
         self.stateURL = stateURL
         let logs = FileManager.default.homeDirectoryForCurrentUser
@@ -42,10 +46,38 @@ final class Server {
 
     // MARK: - Private
 
+    /// Uses the first port that has an Agent Work Display server, or else starts one on
+    /// the first free port. Ports held by other programs are skipped.
     private func startBlocking() -> String? {
-        if isUp() { return nil }
+        let candidates = preferredPort..<(preferredPort + Self.portsToTry)
+        if let running = candidates.first(where: isUp) {
+            port = running
+            return nil
+        }
+        guard let free = candidates.first(where: Self.isFree) else {
+            return "Ports \(candidates.lowerBound)–\(candidates.upperBound - 1) are all used by other programs.\n"
+                + "Choose another: defaults write \(Bundle.main.bundleIdentifier ?? "") port <port>"
+        }
+        port = free
         if let error = launch() { return error }
         return waitUntilUp(timeout: 20)
+    }
+
+    /// True when nothing listens on 127.0.0.1:port (binding to it succeeds).
+    private static func isFree(_ port: Int) -> Bool {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var addr = sockaddr_in()
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = in_port_t(UInt16(port).bigEndian)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let result = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        return result == 0
     }
 
     /// -E -s: ignore PYTHON* variables and the user's site-packages, so only the bundled
@@ -77,14 +109,17 @@ final class Server {
     }
 
     /// True when an Agent Work Display server answers /api/agents on the port.
-    private func isUp() -> Bool {
-        var request = URLRequest(url: baseURL.appendingPathComponent("api/agents"))
+    private func isUp() -> Bool { isUp(port) }
+
+    private func isUp(_ port: Int) -> Bool {
+        let url = URL(string: "http://127.0.0.1:\(port)/api/agents")!
+        var request = URLRequest(url: url)
         request.timeoutInterval = 1
         let done = DispatchSemaphore(value: 0)
         var ok = false
         URLSession.shared.dataTask(with: request) { data, response, _ in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            ok = status == 200 && data.flatMap { try? JSONSerialization.jsonObject(with: $0) } != nil
+            ok = status == 200 && data.flatMap { try? JSONSerialization.jsonObject(with: $0) } is [String: Any]
             done.signal()
         }.resume()
         done.wait()

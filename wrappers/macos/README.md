@@ -28,7 +28,10 @@ about 60 MB. Ask Claude is off in the app, because the Claude Agent SDK is not b
 
 - On launch it checks for a server on `127.0.0.1:8765`. If one is running (for example from
   `make run` in the repo), the app uses it and leaves it running on quit. If not, it starts
-  the bundled server and stops it on quit.
+  the bundled server and stops it on quit (also when the app gets SIGTERM). If another
+  program holds the port, the app tries the next nine (8766–8774): it uses an Agent Work
+  Display server it finds there, or starts its own on the first free one. `/instructions`
+  gives agents the port in use.
 - State and attachments are kept in `~/Library/Application Support/AgentWorkDisplay/`
   (`state.json` and `media/`), not in the repo's `data/`.
 - Agents connect as usual: `/instructions` points them at the `awd.py` inside the app.
