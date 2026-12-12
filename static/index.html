@@ -153,9 +153,7 @@
   #earlier-plans summary { cursor: pointer; color: var(--dim); }
   #earlier-plans summary:hover { color: var(--text); }
   #earlier-plans .ep-meta { color: var(--faint); font: 11px var(--mono); margin-left: 6px; }
-  #earlier-plans ul { list-style: none; margin: 6px 0 0; padding: 0 0 0 14px; color: var(--dim); }
-  #earlier-plans li { padding: 1px 0; }
-  .ep-icon { display: inline-block; width: 14px; text-align: center; font: 12px var(--mono); }
+  #earlier-plans .ep-log { margin: 12px 0 4px; }
   #usage { display: flex; gap: 14px; align-items: center; margin-left: auto; margin-right: 14px; }
   #usage:not([hidden]) + #connect-btn { margin-left: 0; }
   .meter { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); color: var(--dim); cursor: default; }
@@ -549,7 +547,6 @@ function renderAgent(a) {
   const filesByTask = {};
   for (const f of a.attachments || []) if (f.task) (filesByTask[f.task] ??= []).push(f);
   $("tasks").innerHTML = a.tasks.length ? taskList(a.tasks, byTask, filesByTask) : `<li class="none">No tasks yet.</li>`;
-  $("earlier-plans").innerHTML = earlierPlans(a.plans || []);
 
   // Follow the newest activity, unless the person scrolled up to read. A fresh load starts at the bottom.
   const sc = $("events-scroll"), atBottom = stickToBottom || sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
@@ -559,6 +556,7 @@ function renderAgent(a) {
                 files: Object.fromEntries((a.attachments || []).map((f) => [f.id, f])),
                 retros: Object.fromEntries((a.retros || []).map((r) => [r.id, r])),
                 asks: Object.fromEntries((a.asks || []).map((k) => [k.id, k])) };
+  $("earlier-plans").innerHTML = earlierPlans(a.plans || [], ctx);
   $("events").innerHTML = a.events.map((e) => eventRow(e, ctx)).join("");
   if (atBottom) sc.scrollTop = sc.scrollHeight;
   Promise.all([renderDiagrams(), loadTextPreviews()]).then(() => { if (atBottom) sc.scrollTop = sc.scrollHeight; });
@@ -608,14 +606,19 @@ function taskList(tasks, byTask, files) {
 // Finished plans that a new plan replaced: newest first, collapsed. The open/closed
 // state is remembered, because the page is rebuilt on every update.
 const openPlans = new Set();
-function earlierPlans(plans) {
+function planMeta(p) {
+  const l = leaves(p.tasks), d = l.filter((t) => t.status === "done").length;
+  const sp = span({ subtasks: p.tasks }), end = sp?.[1] ?? p.ended, day = new Date(end * 1000);
+  const date = day.toDateString() === new Date().toDateString() ? "" : day.toLocaleDateString([], { month: "short", day: "numeric" }) + " ";
+  return `${d}/${l.length} done · ${sp ? `took ${dur(sp[0], end)} · ` : ""}ended ${date}${clock(end)}`;
+}
+function earlierPlans(plans, ctx) {
   if (!plans.length) return "";
-  const rows = (tasks, depth = 0) => tasks.map((t) => `<li style="padding-left:${depth * 14}px">
-    <span class="ep-icon s-${esc(t.status)}">${ICON[t.status] || "·"}</span> ${esc(t.title)}</li>${rows(t.subtasks || [], depth + 1)}`).join("");
   const items = plans.map((p, i) => ({ p, i })).reverse().map(({ p, i }) => {
-    const l = leaves(p.tasks), d = l.filter((t) => t.status === "done").length;
+    const log = (p.log || []).map((e) => eventRow(e, ctx)).join("");
     return `<details data-plan="${i}"${openPlans.has(i) ? " open" : ""}><summary>${esc(p.goal || "(no goal)")}
-      <span class="ep-meta">${d}/${l.length} done · ended ${clock(p.ended)}</span></summary><ul>${rows(p.tasks)}</ul></details>`;
+      <span class="ep-meta">${planMeta(p)}</span></summary>
+      <ul class="tasks">${taskList(p.tasks, {}, {})}</ul>${log ? `<div class="label ep-log">Messages and log</div>${log}` : ""}</details>`;
   }).join("");
   return `<div class="label ep-head">Earlier plans (${plans.length})</div>${items}`;
 }

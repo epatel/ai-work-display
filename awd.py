@@ -45,7 +45,24 @@ import urllib.parse
 import urllib.request
 
 
-SERVER = os.environ.get("AWD_URL", "http://127.0.0.1:8765")
+
+
+SERVER = None  # --url
+
+
+def server_url() -> str:
+    """--url, else the server that put this copy here (it keeps its address in the awd-url
+    file next to it, see server.py --awd-copy), else $AWD_URL, else the usual port. Read
+    on every call: the server may come back on another port while awd watch waits."""
+    if SERVER:
+        return SERVER.rstrip("/")
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "awd-url")) as f:
+            return f.read().strip()
+    except OSError:
+        return os.environ.get("AWD_URL", "http://127.0.0.1:8765").rstrip("/")
+
+
 SESSION = os.environ.get("AWD_SESSION", "")
 
 
@@ -59,7 +76,7 @@ class AwdError(Exception):
 
 
 def call(method: str, path: str, data: dict | None = None, timeout: float = 30) -> dict:
-    url = SERVER.rstrip("/") + path
+    url = server_url() + path
     payload = json.dumps(data).encode() if data is not None else None
     headers = {"Content-Type": "application/json", "X-AWD-Cwd": os.getcwd()}  # matches the status line's folder
     if SESSION:
@@ -280,7 +297,7 @@ def cmd_attach(a, base):
             sys.exit(f"awd: cannot read {path}: {e.strerror}")
         r = call("POST", base + "/attachments", {"name": os.path.basename(path), "data": data,
                                                  "caption": text_arg(a.note) if a.note else "", "task": a.task})
-        print(f"{path}: {SERVER.rstrip('/')}{r['url']}")
+        print(f"{path}: {server_url()}{r['url']}")
     report(r)
 
 
@@ -295,7 +312,7 @@ STATUS_COMMANDS = [("start", "in_progress"), ("done", "done"), ("fail", "failed"
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="awd", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--agent", default=os.environ.get("AWD_AGENT"), help="agent name (default $AWD_AGENT)")
-    p.add_argument("--url", default=SERVER, help="server URL (default $AWD_URL or http://127.0.0.1:8765)")
+    p.add_argument("--url", help="server URL (default: the server this copy belongs to, $AWD_URL or http://127.0.0.1:8765)")
     p.add_argument("--session", default=SESSION, help="agent session token from the served instructions (default $AWD_SESSION)")
     sub = p.add_subparsers(dest="cmd", required=True)
 

@@ -35,6 +35,8 @@ STATIC = ROOT / "static"
 DEFAULT_STATE = ROOT / "data" / "state.json"
 MAX_EVENTS = 1000
 MAX_PLANS = 20  # earlier plans kept per agent
+MAX_PLAN_LOG = 300  # activity entries kept with each earlier plan
+PLAN_LOG_KINDS = {"log", "feedback", "retro", "attachment", "ask"}  # what was said, not each task change
 FINISHED = {"done", "skipped", "failed"}
 MAX_ATTACHMENT = 10 * 1024 * 1024
 # Each served set of instructions carries its own session token (awd sends it in this
@@ -122,8 +124,18 @@ def migrate_8_to_9(data: dict) -> dict:
     return data
 
 
+def migrate_9_to_10(data: dict) -> dict:
+    """Version 10 keeps what was said with each earlier plan; fill it in from the activity."""
+    for agent in data.get("agents", {}).values():
+        since = 0
+        for plan in agent["plans"]:
+            plan["log"], plan["until"] = plan_log(agent["events"], plan["tasks"], since, plan["ended"])
+            since = plan["until"]
+    return data
+
+
 MIGRATIONS = [migrate_0_to_1, migrate_1_to_2, migrate_2_to_3, migrate_3_to_4, migrate_4_to_5, migrate_5_to_6,
-              migrate_6_to_7, migrate_7_to_8, migrate_8_to_9]
+              migrate_6_to_7, migrate_7_to_8, migrate_8_to_9, migrate_9_to_10]
 STATE_VERSION = len(MIGRATIONS)
 
 
@@ -297,6 +309,20 @@ def leaves(tasks: list[dict]) -> list[dict]:
     return [t for t in iter_tasks(tasks) if not t.get("subtasks")]
 
 
+def from_person(event: dict) -> bool:
+    """A message from the page, or one from the chat, which agents log as "In the chat: ..."."""
+    return event["kind"] == "feedback" or (event["kind"] == "log" and event["message"].startswith("In the chat:"))
+
+
+def plan_log(events: list[dict], tasks: list[dict], since: float, ended: float) -> tuple[list[dict], float]:
+    """(what was said during a finished plan, when that stopped). The person's first
+    message after the last task finished asks for the next thing: it opens the next plan."""
+    finished = max((t["finished"] for t in iter_tasks(tasks) if "finished" in t), default=since)
+    until = next((e["ts"] for e in events if finished < e["ts"] < ended and from_person(e)), ended)
+    log = [e for e in events if since <= e["ts"] < until and e["kind"] in PLAN_LOG_KINDS]
+    return log[-MAX_PLAN_LOG:], until
+
+
 def archive_finished_plan(agent: dict, new: list[dict]) -> bool:
     """Move a finished plan to agent["plans"] when a plan for new work replaces it.
 
@@ -308,7 +334,10 @@ def archive_finished_plan(agent: dict, new: list[dict]) -> bool:
     titles = lambda tasks: [t["title"] for t in iter_tasks(tasks)]
     if not finished or titles(old) == titles(new):
         return False
-    agent["plans"].append({"goal": agent["goal"], "tasks": old, "ended": now()})
+    ended = now()
+    since = agent["plans"][-1]["until"] if agent["plans"] else 0
+    log, until = plan_log(agent["events"], old, since, ended)
+    agent["plans"].append({"goal": agent["goal"], "tasks": old, "ended": ended, "log": log, "until": until})
     del agent["plans"][:-MAX_PLANS]
     return True
 
@@ -392,7 +421,10 @@ async def instructions(request):
         agent = ""  # an unreplaced placeholder: ask the agent to pick a name
     url = f"{request.scheme}://{request.host}"
     session = uuid.uuid4().hex[:12]  # new for every fetch: one per agent session
-    awd = f"python3 {shlex.quote(str(request.app['awd']))} --url {url} --session {session} --agent "
+    awd = f"python3 {shlex.quote(str(request.app['awd']))} "
+    if request.app["awd"] == ROOT / "awd.py":  # a placed copy knows our address (see place_awd)
+        awd += f"--url {url} "
+    awd += f"--session {session} --agent "
     awd += shlex.quote(agent) if agent else "<name>"
     note = ("" if agent else
             "\nReplace `<name>` with a short name for your tab that says what you work on, such as\n"
@@ -1125,9 +1157,10 @@ async def site_guard(request, handler):
     return web.json_response({"error": error}, status=403)
 
 
-def place_awd(copy: Path | None) -> Path:
+def place_awd(copy: Path | None, url: str) -> Path:
     """The awd.py that agents are told to run: ours, or a fresh copy at a path that stays
-    when this folder goes away (the Mac app may be moved, or run from a temporary one)."""
+    when this folder goes away (the Mac app may be moved, or run from a temporary one).
+    The awd-url file next to the copy is its default server, whatever port we run on."""
     source = ROOT / "awd.py"
     if copy is None:
         return source
@@ -1137,17 +1170,18 @@ def place_awd(copy: Path | None) -> Path:
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, tmp)
         os.replace(tmp, copy)  # atomic: an agent may be starting the old copy right now
+        copy.with_name("awd-url").write_text(url)
     except OSError as e:
         print(f"Could not copy awd.py to {copy}: {e}", flush=True)
         return source
     return copy
 
 
-def make_app(state_path: Path, allow_hosts=(), awd_copy: Path | None = None) -> web.Application:
+def make_app(state_path: Path, allow_hosts=()) -> web.Application:
     app = web.Application(client_max_size=MAX_ATTACHMENT * 2,  # base64 is ~4/3 the size
                           middlewares=[site_guard, remember_cwd, session_guard])
     app["hosts"] = own_hosts(allow_hosts)
-    app["awd"] = place_awd(awd_copy)
+    app["awd"] = ROOT / "awd.py"
     app["store"] = Store(state_path)
     app["ask_tasks"] = set()
     app["ask_slots"] = asyncio.Semaphore(2)  # Claude Code processes at once
@@ -1169,9 +1203,12 @@ def make_app(state_path: Path, allow_hosts=(), awd_copy: Path | None = None) -> 
     return app
 
 
-def startup_message(host: str, port: int) -> str:
+def local_url(host: str, port: int) -> str:
     local = "127.0.0.1" if host in {"0.0.0.0", "::", ""} else host
-    url = f"http://{local}:{port}"
+    return f"http://{local}:{port}"
+
+
+def startup_message(url: str) -> str:
     return f"""Agent Work Display on {url}/
 
 To connect an agent, give it this line:
@@ -1194,10 +1231,12 @@ def main() -> None:
     parser.add_argument("--awd-copy", type=Path, metavar="PATH",
                         help="copy awd.py here at start and point agents at the copy")
     args = parser.parse_args()
-    print(startup_message(args.host, args.port), flush=True)
+    url = local_url(args.host, args.port)
+    print(startup_message(url), flush=True)
     print("Asking Claude about an agent's work: " + ("on (Claude Agent SDK found)" if ask.AVAILABLE
           else "off (run make ask-setup to turn it on)") + "\n", flush=True)
-    app = make_app(args.state, [args.host, *args.allow_host], args.awd_copy)
+    app = make_app(args.state, [args.host, *args.allow_host])
+    app["awd"] = place_awd(args.awd_copy, url)
     web.run_app(app, host=args.host, port=args.port, print=None, shutdown_timeout=5)
 
 

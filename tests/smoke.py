@@ -78,6 +78,7 @@ def run(tmp: str) -> None:
         wait_until_up(base, server)
         other_sites(base)
         awd_copy(base, Path(tmp) / "a folder" / "awd.py")
+        earlier_plans(base)
         protocol(base, tmp)
     finally:
         server.terminate()
@@ -107,7 +108,30 @@ def other_sites(base: str) -> None:
 
 def awd_copy(base: str, copy: Path) -> None:
     check(copy.read_bytes() == (ROOT / "awd.py").read_bytes(), "--awd-copy places awd.py")
-    check(f"python3 '{copy}' --url {base}" in get(base + "/instructions"), "/instructions points at the copy")
+    check(f"python3 '{copy}' --session" in get(base + "/instructions"), "/instructions points at the copy, without a port")
+    env = {**os.environ, "AWD_URL": "http://127.0.0.1:1"}  # meant for another server
+    subprocess.run([PY, str(copy), "--agent", "no-url", "log", "hi"], env=env, check=True, capture_output=True, timeout=30)
+    check("no-url" in get(base + "/api/agents"), "the copy finds the server without --url")
+
+
+def earlier_plans(base: str) -> None:
+    def awd(*args: str) -> None:
+        subprocess.run([PY, str(ROOT / "awd.py"), "--url", base, "--agent", "plans", "--session", "p", *args],
+                       check=True, capture_output=True, timeout=30)
+    for work in ("First", "Second"):
+        awd("plan", "--goal", work, f"{work} task")
+        awd("start", "1")
+        awd("log", f"{work} finding")
+        awd("done", "1", "-m", f"{work} note")
+        awd("log", f"{work} summary")
+        post(base + "/api/agents/plans/feedback", {"text": f"after {work}"})
+    awd("plan", "Third task")
+    plans = get(base + "/api/agents/plans")["plans"]
+    check([[e["message"] for e in p["log"]] for p in plans] == [
+        ["First finding", "First summary"], ["after First", "Second finding", "Second summary"]],
+        "an earlier plan keeps its messages and log; the next request belongs to the next plan")
+    task = plans[0]["tasks"][0]
+    check(task["note"] == "First note" and task["finished"] >= task["started"], "an earlier plan keeps notes and times")
 
 
 def protocol(base: str, tmp: str) -> None:
@@ -119,7 +143,7 @@ def protocol(base: str, tmp: str) -> None:
         return r.stdout
 
     instructions = get(base + "/instructions")
-    check("--session" in instructions and base in instructions, "/instructions has the awd command and a session")
+    check("awd.py" in instructions and "--session" in instructions, "/instructions has the awd command and a session")
     check(get(base + "/").lstrip().lower().startswith("<!doctype html"), "the page is served")
 
     awd("plan", "--goal", "Smoke", "Read", "Write", "Test")

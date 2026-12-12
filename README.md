@@ -51,6 +51,7 @@ The server listens on localhost only, unless you pass another `--host`. It has n
 It refuses requests from other websites, and host names it does not know (`403`). IP addresses,
 `localhost`, the `--host` value and this machine's name work; add others with `--allow-host NAME`.
 `--awd-copy PATH` copies `awd.py` to a fixed place at start and points agents there (the Mac app uses it).
+That copy finds the server without `--url`, so agents keep working when the port changes.
 
 On a Mac, `make -C wrappers/macos install` builds an app that shows the page in its own
 window, with a Dock badge when an agent needs attention. It carries its own Python and
@@ -65,7 +66,7 @@ copies it):
 > Run curl -s "http://127.0.0.1:8765/instructions" and follow those instructions while you work.
 
 `GET /instructions` serves [`AGENT_PROMPT.md`](AGENT_PROMPT.md) filled in for this
-server: the `awd.py` command with the server URL and a new **session token**. The
+server: the `awd.py` command (with the server URL, unless `--awd-copy` is used) and a new **session token**. The
 agent picks a short name for its tab. A name belongs to the session that uses it: the
 server refuses it to another session (409) until the first one is done, stopped with
 an error, or silent for 30 minutes. So every agent gets its own tab, even when you
@@ -87,6 +88,9 @@ the status line in `~/.claude/settings.json` (use your port):
 { "statusLine": { "type": "command",
     "command": "python3 /path/to/awd.py --url http://127.0.0.1:8765 statusline" } }
 ```
+
+With the Mac app, leave out the port, because the app may pick another one:
+`python3 \"$HOME/Library/Application Support/AgentWorkDisplay/awd.py\" statusline`
 
 Already have a status line? Keep it with `--then`: it gets the same input, and its
 output is what you see. `statusline --then "bash ~/.claude/statusline-command.sh"`
