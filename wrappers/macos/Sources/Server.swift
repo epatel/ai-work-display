@@ -63,18 +63,30 @@ final class Server {
         return waitUntilUp(timeout: 20)
     }
 
-    /// True when nothing listens on 127.0.0.1:port (binding to it succeeds).
+    /// True when the server can listen on 127.0.0.1:port. SO_REUSEADDR, which the server
+    /// sets too: without it a port stays "in use" for a while after a server stops, and a
+    /// restarted app would move away from its agents. It also lets bind succeed next to a
+    /// program that listens on all interfaces, so a connection must be refused as well.
     private static func isFree(_ port: Int) -> Bool {
+        !succeeds(port, connect) && succeeds(port, bind)
+    }
+
+    /// Runs `connect` or `bind` on a new socket for 127.0.0.1:port.
+    private static func succeeds(
+        _ port: Int, _ call: (Int32, UnsafePointer<sockaddr>?, socklen_t) -> Int32
+    ) -> Bool {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return false }
         defer { close(fd) }
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
         var addr = sockaddr_in()
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = in_port_t(UInt16(port).bigEndian)
         addr.sin_addr.s_addr = inet_addr("127.0.0.1")
         let result = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                call(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
         return result == 0
