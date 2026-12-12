@@ -691,6 +691,13 @@ async def post_retro(request):
     return ok(agent, id=rid)
 
 
+def merge_limits(known: dict | None, sent: dict) -> dict | None:
+    """Not every status line has both limits: keep the last known number of the other one."""
+    fresh = {key: {**limit, "ts": now()} for key, limit in sent.items()
+             if isinstance(limit, dict) and limit.get("used_percentage") is not None}
+    return {**(known or {}), **fresh} or None
+
+
 @routes.post("/api/usage")
 async def post_usage(request):
     """Context and limit use from a Claude Code status line (awd statusline).
@@ -702,8 +709,7 @@ async def post_usage(request):
     """
     store = request.app["store"]
     data = await body(request)
-    if data.get("rate_limits"):
-        store.usage["limits"] = {**data["rate_limits"], "ts": now()}
+    store.usage["limits"] = merge_limits(store.usage["limits"], data.get("rate_limits") or {})
     name = agent_of_status(store, data)
     context = data.get("context") or {}
     if name and context.get("used_percentage") is not None:

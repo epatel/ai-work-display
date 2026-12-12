@@ -410,7 +410,7 @@ function renderUsage() {
     const mark = pace(w.used_percentage, w.resets_at, WINDOW[key]);
     out.push(meter(label, w.used_percentage, `${name} limit: ${w.used_percentage}% used` +
       (w.resets_at ? `, resets in ${untilText(w.resets_at)} (${new Date(w.resets_at * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })})` : "") +
-      paceText(mark), limits.ts, mark));
+      paceText(mark), w.ts, mark));
   }
   $("usage").innerHTML = out.join("");
   $("usage").hidden = !out.length;

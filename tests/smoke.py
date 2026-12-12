@@ -50,6 +50,21 @@ def status(url: str, headers: dict, data: dict | None = None) -> int:
         conn.close()
 
 
+def snapshot(base: str) -> dict:
+    """The first WebSocket message, which the page gets when it connects."""
+    conn = http.client.HTTPConnection(base.removeprefix("http://"), timeout=5)
+    try:
+        conn.request("GET", "/ws", headers={"Connection": "Upgrade", "Upgrade": "websocket",
+                                            "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "A" * 22 + "=="})
+        stream = conn.getresponse().fp
+        size = stream.read(2)[1]  # one unmasked text frame: 7-bit length, or 126/127 and a longer one
+        if size >= 126:
+            size = int.from_bytes(stream.read(2 if size == 126 else 8), "big")
+        return json.loads(stream.read(size))
+    finally:
+        conn.close()
+
+
 def wait_until_up(base: str, server: subprocess.Popen) -> None:
     for _ in range(100):
         if server.poll() is not None:
@@ -79,6 +94,7 @@ def run(tmp: str) -> None:
         other_sites(base)
         awd_copy(base, Path(tmp) / "a folder" / "awd.py")
         earlier_plans(base)
+        limits_are_kept(base)
         protocol(base, tmp)
     finally:
         server.terminate()
@@ -215,6 +231,17 @@ def poll_keeps_no_name(base: str) -> None:
     poller.join()
     check(awd_as("new", "log", "still mine") == 0, "a poll that started before the takeover does not take the name back")
     check(awd_as("old", "log", "x") != 0, "the old session is refused after the takeover (409)")
+
+
+def limits_are_kept(base: str) -> None:
+    def send(**limits):
+        post(base + "/api/usage", {"rate_limits": limits})
+        return snapshot(base)["usage"]["limits"]
+    first = send(five_hour={"used_percentage": 30}, seven_day={"used_percentage": 50})
+    then = send(five_hour=None, seven_day={"used_percentage": 51})
+    check(then["five_hour"] == first["five_hour"] and then["seven_day"]["used_percentage"] == 51,
+          "a status line with only the weekly limit keeps the 5-hour one")
+    check(then["seven_day"]["ts"] > then["five_hour"]["ts"], "each limit has its own update time")
 
 
 def context_by_session(base: str) -> None:
