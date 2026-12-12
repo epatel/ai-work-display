@@ -151,8 +151,8 @@ All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on fi
 
 | Method | Path | Body / query | Purpose |
 |---|---|---|---|
-| PUT | `/api/agents/{name}/plan` | `{goal?, tasks: [str \| {id?, title, status?, note?, subtasks?}]}` | Replace the task list |
-| POST | `/api/agents/{name}/tasks` | `{title, parent?, id?, status?}` | Add a task |
+| PUT | `/api/agents/{name}/plan` | `{goal?, message?, tasks: [str \| {id?, title, status?, note?, subtasks?}]}` | Replace the task list |
+| POST | `/api/agents/{name}/tasks` | `{title, parent?, id?, status?, note?, subtasks?}` | Add a task |
 | PATCH | `/api/agents/{name}/tasks/{id}` | `{status?, note?, title?, earlier?}` | Update a task (`earlier`: happened before reporting, no times) |
 | DELETE | `/api/agents/{name}/tasks/{id}` | | Remove a task |
 | POST | `/api/agents/{name}/attachments` | `{name, data: base64, caption?, task?}` | Attach a file (max 10 MB), shown with a preview |
@@ -167,11 +167,11 @@ All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on fi
 | PATCH | `/api/agents/{name}` | `{state?: working\|idle\|waiting\|done\|error, message?, goal?}` | Agent state (`state_ts` notes when it changed) |
 | GET | `/api/agents/{name}/feedback` | `?wait=SECONDS&peek=1&watch=1` | Read user messages; long-polls up to `wait`. `peek`: leave them unread until confirmed. `watch`: the agent's watch; a newer one replaces it (`{"replaced": true}`) |
 | POST | `/api/agents/{name}/feedback/read` | `{ids}` | Confirm messages the agent has shown; only then do they count as read |
-| POST | `/api/agents/{name}/feedback` | `{text, reply_to?, images?: [{name, data: base64, marked?: base64, drawings?}]}` | Send a message to the agent (`reply_to`: question id, or `false` if it answers none). Up to 6 PNG, JPEG, GIF or WebP images; `marked` is the image with the person's drawings, `drawings` says what they are |
+| POST | `/api/agents/{name}/feedback` | `{text, reply_to?, images?: [{name, data: base64, marked?: base64, drawings?}]}` | Send a message to the agent (`reply_to`: question id, or `false` if it answers none). Up to 6 PNG, JPEG, GIF or WebP images, and then `text` may be empty; `marked` is the image with the person's drawings, `drawings` says what they are |
 | GET | `/api/agents`, `/api/agents/{name}` | | Current state |
 | DELETE | `/api/agents/{name}` | | Remove the tab |
 | GET | `/instructions` | `?agent=NAME` (optional) | Agent instructions (markdown) with the awd command and a new session token |
-| GET | `/ws` | | WebSocket: `snapshot`, `agent`, `removed` messages |
+| GET | `/ws` | | WebSocket: `snapshot`, `agent`, `removed`, `usage` and `error` messages; the page sends `feedback`, `detail` and `delete` |
 
 Task statuses: `pending`, `in_progress`, `done`, `failed`, `skipped`, `blocked`.
 
