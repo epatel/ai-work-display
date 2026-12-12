@@ -46,7 +46,7 @@ $(VENV)/.installed: requirements.txt
 	$(PY) -m pip install -q -r requirements.txt
 	touch $@
 
-# Optional: "Ask Claude about the progress" on the page. Installs the Claude Agent SDK
+# Only without Claude Code installed: "Ask Claude about the progress". Installs the Claude Agent SDK
 # into the venv; it runs its bundled Claude Code with this machine's own login or key.
 ask-setup: $(VENV)/.ask-installed
 

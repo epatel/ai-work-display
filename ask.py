@@ -1,25 +1,27 @@
-"""Answer a person's question about one agent's work, with the Claude Agent SDK.
+"""Answer a person's question about one agent's work, with Claude Code.
 
-This is optional. The server turns it on only when `claude_agent_sdk` is installed
-(`make ask-setup`). The SDK runs its bundled Claude Code, which uses the credentials
-this machine already has: a Claude Code login or ANTHROPIC_API_KEY. This module
-never sees or stores them.
+This is optional: it is on when Claude Code is found on this machine (see claude_path).
+Claude Code uses the credentials the machine already has: its own login or
+ANTHROPIC_API_KEY. This module never sees or stores them.
 
 Each question runs isolated, from the agent's data alone: no tools, no settings,
-hooks, CLAUDE.md or MCP servers, and an empty working folder.
+hooks, CLAUDE.md or MCP servers, an empty working folder, and no saved session.
 """
 
 import asyncio
+import importlib.util
+import json
 import os
+import shutil
 import tempfile
 import time
+from pathlib import Path
 
-try:
-    from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKError, ResultMessage, query
-    AVAILABLE = True
-except ImportError:  # the SDK is an opt-in extra
-    AVAILABLE = False
-
+# Where Claude Code's installers put it. A Mac app does not get the shell's PATH.
+PLACES = ["~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
+ISOLATED = ["--tools", "", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"]
+# Set when this server was itself started from a Claude Code session: not for ours.
+PARENT_SESSION = {"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID"}
 MODEL = os.environ.get("AWD_ASK_MODEL") or None  # None: Claude Code's default model
 TIMEOUT = 180          # seconds for one answer
 RECENT_EVENTS = 300    # how much of the activity log goes into the context
@@ -137,38 +139,55 @@ def context(agent: dict) -> str:
     ])
 
 
-def options(cwd: str) -> "ClaudeAgentOptions":
-    return ClaudeAgentOptions(system_prompt=SYSTEM, tools=[], setting_sources=[], strict_mcp_config=True,
-                              max_turns=1, cwd=cwd, model=MODEL)
+def claude_path() -> str | None:
+    """$AWD_CLAUDE, else the installed Claude Code, else the one in the Claude Agent SDK
+    (make ask-setup). Looked up on every use: it may be installed while we run."""
+    chosen = os.environ.get("AWD_CLAUDE")
+    if chosen is not None:
+        return shutil.which(chosen)
+    sdk = importlib.util.find_spec("claude_agent_sdk")
+    bundled = [str(Path(sdk.origin).parent / "_bundled" / "claude")] if sdk and sdk.origin else []
+    candidates = ["claude", *map(os.path.expanduser, PLACES), *bundled]
+    return next(filter(None, map(shutil.which, candidates)), None)
 
 
-async def run(prompt: str) -> "ResultMessage | None":
-    """One isolated Claude Code turn; its final ResultMessage."""
-    result = None
+async def run(claude: str, prompt: str) -> tuple[bytes, bytes]:
+    """One isolated Claude Code turn; its output and errors."""
+    command = [claude, "-p", "--output-format", "json", *ISOLATED, "--system-prompt", SYSTEM]
+    if MODEL:
+        command += ["--model", MODEL]
+    env = {key: value for key, value in os.environ.items() if key not in PARENT_SESSION}
+    pipe = asyncio.subprocess.PIPE
     with tempfile.TemporaryDirectory(prefix="awd-ask-") as cwd:
-        async with asyncio.timeout(TIMEOUT):
-            async for message in query(prompt=prompt, options=options(cwd)):
-                if isinstance(message, ResultMessage):
-                    result = message
-    return result
+        process = await asyncio.create_subprocess_exec(*command, cwd=cwd, env=env, stdin=pipe, stdout=pipe, stderr=pipe)
+        try:
+            return await asyncio.wait_for(process.communicate(prompt.encode()), TIMEOUT)
+        finally:
+            if process.returncode is None:  # timed out, or the server stops
+                process.kill()
+                await process.wait()
 
 
-def text_of(result: "ResultMessage | None") -> str:
-    if result is None:
-        raise AskError("Claude Code ended without an answer")
-    if result.is_error or not result.result:
-        raise AskError(clip("; ".join(result.errors or []) or result.result or result.subtype, 300))
-    return result.result
+def text_of(out: bytes, err: bytes) -> str:
+    """The answer in Claude Code's JSON result, or an AskError with its reason."""
+    try:
+        result = json.loads(out)
+    except ValueError:
+        raise AskError(f"Claude Code failed: {clip(err.decode(errors='replace') or 'no answer', 300)}") from None
+    text = result.get("result")
+    if result.get("is_error") or not text:
+        raise AskError(clip(text or result.get("subtype"), 300))
+    return text
 
 
 async def answer(question: str, agent: dict) -> str:
     """Claude's answer to `question`, from `agent`'s data. Raises AskError."""
-    if not AVAILABLE:
-        raise AskError("the Claude Agent SDK is not installed (make ask-setup)")
+    claude = claude_path()
+    if claude is None:
+        raise AskError("Claude Code was not found on this machine")
     try:
-        result = await run(f"{context(agent)}\n\n## Question\n{question}")
-    except TimeoutError:
+        return text_of(*await run(claude, f"{context(agent)}\n\n## Question\n{question}"))
+    except asyncio.TimeoutError:
         raise AskError(f"no answer within {TIMEOUT} s") from None
-    except ClaudeSDKError as e:
-        raise AskError(f"Claude Code failed: {clip(e, 300)}") from None
-    return text_of(result)
+    except OSError as e:
+        raise AskError(f"Claude Code did not start: {e.strerror}") from None

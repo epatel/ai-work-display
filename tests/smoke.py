@@ -35,8 +35,8 @@ def get(url: str):
         return json.loads(body) if r.headers.get_content_type() == "application/json" else body
 
 
-def post(url: str, data: dict):
-    req = urllib.request.Request(url, json.dumps(data).encode(), {"Content-Type": "application/json"}, method="POST")
+def post(url: str, data: dict, method: str = "POST"):
+    req = urllib.request.Request(url, json.dumps(data).encode(), {"Content-Type": "application/json"}, method=method)
     with urllib.request.urlopen(req, timeout=5) as r:
         return json.loads(r.read())
 
@@ -90,6 +90,7 @@ def run(tmp: str) -> None:
     base = f"http://127.0.0.1:{port}"
     server = subprocess.Popen([PY, str(ROOT / "server.py"), "--port", str(port), "--state", f"{tmp}/state.json",
                                "--awd-copy", f"{tmp}/a folder/awd.py"],
+                              env={**os.environ, "AWD_CLAUDE": stand_in(tmp), "CLAUDECODE": "1"},
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         wait_until_up(base, server)
@@ -100,6 +101,7 @@ def run(tmp: str) -> None:
         limits_are_kept(base)
         images(base)
         subagents(base)
+        ask_claude(base)
         protocol(base, tmp)
     finally:
         server.terminate()
@@ -182,6 +184,43 @@ def images(base: str) -> None:
         shutil.rmtree(folder)
     bad = {"text": "x", "images": [{"name": "x.png", "data": b64(b"<svg onload=alert(1)>")}]}
     check(status(feedback, {"Content-Type": "application/json"}, bad) == 400, "a file that is not an image is refused")
+
+
+def stand_in(tmp: str) -> str:
+    """A claude that answers with how it was called, so the test needs no account."""
+    path = Path(tmp) / "claude"
+    path.write_text(f"""#!{PY}
+import json, os, sys
+asked = sys.stdin.read()
+if "FAIL" in asked:
+    sys.exit("broken on purpose")
+print(json.dumps({{"is_error": "LOGIN" in asked, "result": "Please log in" if "LOGIN" in asked else json.dumps(
+    {{"args": sys.argv[1:], "asked": asked, "files": os.listdir(), "nested": "CLAUDECODE" in os.environ}})}}))
+""")
+    path.chmod(0o755)
+    return str(path)
+
+
+def ask_claude(base: str) -> None:
+    post(base + "/api/agents/asked/plan", {"tasks": ["Paint the fence"]}, "PUT")
+
+    def ask(question: str) -> dict:
+        post(base + "/api/agents/asked/asks", {"question": question})
+        for _ in range(100):
+            item = get(base + "/api/agents/asked")["asks"][-1]
+            if item["status"] != "thinking":
+                return item
+            time.sleep(0.1)
+        sys.exit("FAIL: no answer from the stand-in claude")
+
+    check(snapshot(base)["features"]["ask"], "asking is on when Claude Code is found")
+    call = json.loads(ask("What is left?")["answer"])
+    check("Paint the fence" in call["asked"] and "What is left?" in call["asked"], "Claude gets the agent's data and the question")
+    flags = " ".join(call["args"])
+    check("--tools  --setting-sources  --strict-mcp-config --no-session-persistence" in flags and not call["files"]
+          and not call["nested"], "a question runs isolated: no tools, settings, MCP servers or files")
+    check(ask("LOGIN")["answer"] == "Please log in", "Claude Code's own error is shown")
+    check("broken on purpose" in ask("FAIL")["answer"], "a crash of Claude Code is shown")
 
 
 def subagents(base: str) -> None:

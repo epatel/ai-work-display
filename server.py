@@ -791,8 +791,8 @@ def agent_in_folder(store: Store, data: dict) -> str | None:
 @routes.post("/api/agents/{name}/asks")
 async def post_ask(request):
     """The person asks Claude about this agent's work: {"question": "..."}. Answers arrive over /ws."""
-    if not ask.AVAILABLE:
-        raise web.HTTPNotImplemented(text=json.dumps({"error": "asking needs the Claude Agent SDK: run make ask-setup"}),
+    if not ask.claude_path():
+        raise web.HTTPNotImplemented(text=json.dumps({"error": "asking needs Claude Code on this machine"}),
                                      content_type="application/json")
     store = request.app["store"]
     question = str((await body(request)).get("question", "")).strip()
@@ -1105,7 +1105,7 @@ async def websocket(request):
     ws = web.WebSocketResponse(heartbeat=30)
     await ws.prepare(request)
     store.clients.add(ws)
-    await ws.send_json({"type": "snapshot", "agents": store.agents, "features": {"ask": ask.AVAILABLE},
+    await ws.send_json({"type": "snapshot", "agents": store.agents, "features": {"ask": bool(ask.claude_path())},
                         "usage": store.usage})
     try:
         async for msg in ws:
@@ -1332,8 +1332,9 @@ def main() -> None:
     lock = lock_state(args.state)
     url = local_url(args.host, args.port)
     print(startup_message(url), flush=True)
-    print("Asking Claude about an agent's work: " + ("on (Claude Agent SDK found)" if ask.AVAILABLE
-          else "off (run make ask-setup to turn it on)") + "\n", flush=True)
+    claude = ask.claude_path()
+    print("Asking Claude about an agent's work: " + (f"on (with {claude})" if claude
+          else "off (Claude Code was not found)") + "\n", flush=True)
     app = make_app(args.state, [args.host, *args.allow_host])
     app["awd"] = place_awd(args.awd_copy, url)
     app["lock"] = lock

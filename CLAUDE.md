@@ -22,7 +22,7 @@ and apply the usual idioms.
 - **Images in messages**: `static/images.js` collects them, `static/annotate.js` draws on them (shapes in image pixels, on a canvas). They go by `POST .../feedback`, are stored like attachments, and `awd` saves them as files for the agent. The server accepts only the types in `IMAGE_TYPES`, told by their first bytes.
 - **Mermaid** is `static/vendor/mermaid.min.js` (gitignored), downloaded by `make vendor` (part of `make setup`) with a pinned version and sha256 in the `Makefile`. The page loads it as a script (`MERMAID_URL`) only when a diagram is on screen. To upgrade, change `MERMAID_VERSION` and `MERMAID_SHA256` together. Rendered SVGs are cached by source, because the page rebuilds on every update.
 - **Attachments** are files in `data/media/<id>` (random ids, never the agent's file name). `/media/{id}` serves them under `MEDIA_CSP` (sandboxed), so an SVG or HTML file cannot script this origin. Keep that header.
-- **Ask Claude** (`ask.py`) is optional: the server imports it always, and it turns itself on only when `claude-agent-sdk` (`requirements-ask.txt`, `make ask-setup`) is installed. Keep each question isolated (`tools=[]`, `setting_sources=[]`, `strict_mcp_config=True`, a temp `cwd`); never read or store credentials.
+- **Ask Claude** (`ask.py`) runs the installed Claude Code (`claude -p`) and is on when `claude_path()` finds one; `make ask-setup` is the fallback that installs the Claude Agent SDK's copy. Keep each question isolated (the `ISOLATED` flags, a temp `cwd`); never read or store credentials. `AWD_CLAUDE` points tests at a stand-in.
 - **`awd.py` is stdlib-only** (argparse + urllib). Keep it free of dependencies, because agents run it with any `python3`, outside the venv.
 
 ## Commands

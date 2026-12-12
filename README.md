@@ -122,23 +122,16 @@ the agent. Claude answers from what the page knows (goal, tasks with times and n
 questions, retrospectives, files and the last 300 activity lines), and the answer
 shows as a card in the activity view. The agent is not interrupted.
 
-It needs the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview),
-an opt-in extra:
+It is on when the server finds [Claude Code](https://code.claude.com/docs/en/overview) on
+your machine, also in the Mac app, and says so at start. It uses the credentials Claude Code
+already has: your login, or `ANTHROPIC_API_KEY` if that is set. This project never sees or
+stores them. Nothing is sent until you ask, and each question counts toward your Claude use.
+`AWD_CLAUDE` picks another `claude` (empty: turn asking off), and `AWD_ASK_MODEL` the model.
+Without Claude Code installed, `make ask-setup` installs the Claude Agent SDK (Python 3.10
+or newer), which brings its own copy.
 
-```sh
-make ask-setup   # installs claude-agent-sdk (with a bundled Claude Code) into .venv
-make run         # the server says whether asking is on
-```
-
-The SDK needs Python 3.10 or newer. `make` builds `.venv` with the newest `python3.10`
-or later on your PATH (macOS's own `python3` is 3.9); pick one with `PYTHON=...`. A
-venv built earlier with 3.9 is not rebuilt for you: `rm -rf .venv && make ask-setup`.
-
-The SDK runs its bundled Claude Code, which uses the credentials already on your
-machine: your Claude Code login, or `ANTHROPIC_API_KEY` if that is set. This project
-never sees or stores them. `AWD_ASK_MODEL` picks the model (default: Claude Code's).
 Each question runs isolated: no tools, no settings, hooks, CLAUDE.md or MCP servers,
-and an empty working folder.
+an empty working folder, and no saved session.
 
 Anthropic's docs say: "Unless previously approved, Anthropic does not allow third
 party developers to offer claude.ai login or rate limits for their products, including
@@ -160,7 +153,7 @@ All bodies are JSON. `{name}` is the agent (tab) name. An agent is created on fi
 | POST | `/api/agents/{name}/retros` | `{text}` | A retrospective (markdown), shown as a card with copy |
 | POST | `/api/usage` | status line fields | Context and 5h/7d limit use from `awd.py statusline` (kept in memory) |
 | POST | `/api/agents/{name}/detail` | `{detail: brief\|normal\|full}` | (Page) How much the agent reports; it gets a message when this changes |
-| POST | `/api/agents/{name}/asks` | `{question}` | (Page) Ask Claude about this agent's work; the answer arrives over `/ws`. 501 without the SDK |
+| POST | `/api/agents/{name}/asks` | `{question}` | (Page) Ask Claude about this agent's work; the answer arrives over `/ws`. 501 without Claude Code |
 | POST | `/api/agents/{name}/questions` | `{text, options?: [str], task?}` | Ask the person; options become answer buttons |
 | POST | `/api/agents/{name}/questions/answered` | `{text, id?}` | The person answered in the agent's chat: close the question (default: the only open one), no message to deliver |
 | POST | `/api/agents/{name}/log` | `{message, level?: info\|success\|warn\|error\|question, task?}` | Activity line (`question` sets the state to waiting) |
@@ -202,7 +195,7 @@ if exactly one is open.
 - `static/markdown.js`: `esc()` and the markdown renderer used by the page
 - `static/images.js`, `static/annotate.js`: images in your messages, and drawing on them
 - `static/speak.js`: read aloud (Web Speech API, natural voices only)
-- `ask.py`: optional; answers questions about an agent's work with the Claude Agent SDK
+- `ask.py`: optional; answers questions about an agent's work with Claude Code
 - `awd.py`: the command-line client for agents
 - `AGENT_PROMPT.md`: the template for agent instructions (`{{AWD}}`, `{{AGENT_NOTE}}`), served at `/instructions`
 - `demo.sh`: a simulated agent

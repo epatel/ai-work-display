@@ -23,7 +23,7 @@ make check      # builds it, runs the smoke test with its Python, then starts an
   server changes.
 
 The app is built for the architecture of the Mac that builds it (arm64 or x86_64). It is
-about 60 MB. Ask Claude is off in the app, because the Claude Agent SDK is not bundled.
+about 60 MB. Ask Claude works when Claude Code is installed on the Mac; it is not bundled.
 
 ## What it does
 
