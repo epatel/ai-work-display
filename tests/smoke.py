@@ -71,11 +71,13 @@ def check(cond: bool, what: str) -> None:
 def run(tmp: str) -> None:
     port = free_port()
     base = f"http://127.0.0.1:{port}"
-    server = subprocess.Popen([PY, str(ROOT / "server.py"), "--port", str(port), "--state", f"{tmp}/state.json"],
+    server = subprocess.Popen([PY, str(ROOT / "server.py"), "--port", str(port), "--state", f"{tmp}/state.json",
+                               "--awd-copy", f"{tmp}/a folder/awd.py"],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         wait_until_up(base, server)
         other_sites(base)
+        awd_copy(base, Path(tmp) / "a folder" / "awd.py")
         protocol(base, tmp)
     finally:
         server.terminate()
@@ -101,6 +103,11 @@ def other_sites(base: str) -> None:
     link = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
     check(status(base + "/", link) == 200, "a link from another website opens the page")
     check(status(base + "/", {**link, "Sec-Fetch-Dest": "iframe"}) == 403, "another website cannot frame the page")
+
+
+def awd_copy(base: str, copy: Path) -> None:
+    check(copy.read_bytes() == (ROOT / "awd.py").read_bytes(), "--awd-copy places awd.py")
+    check(f"python3 '{copy}' --url {base}" in get(base + "/instructions"), "/instructions points at the copy")
 
 
 def protocol(base: str, tmp: str) -> None:

@@ -184,9 +184,17 @@ At every level, keep task states accurate, ask your questions, and read messages
    expected and carries no message. A message counts as read only after `awd` has
    printed it, so none is lost if a command dies; it may then show a second time.
 
-8. **When you finish**, read any unread messages first, then set the final state:
+8. **When you finish**, read any unread messages first. Then put your summary on the page
+   and set the final state. The person may read only the page, so it must hold everything
+   your final chat reply says: the result, what they need to do, what is still open and
+   what you suggest (at detail level brief, in a few short lines):
 
    ```sh
+   awd log - <<'EOF'
+   **Result:** the login timeout is fixed; all tests pass.
+   **For you to do:** restart the server.
+   **Still open:** the same bug may exist in the admin login; I did not check it.
+   EOF
    awd state done "Login timeout fixed; all tests pass"
    ```
 
@@ -223,5 +231,6 @@ At every level, keep task states accurate, ask your questions, and read messages
 - Never leave a task `in_progress` when you have moved on from it.
 - When a call prints a `NOTE` about unread messages, run `awd feedback` before you go on.
 - When the person writes or interrupts in your chat, log it on the page and update the plan.
+- Say nothing important only in your chat: results, problems, open points and suggestions go on the page too.
 - The page is for the person: write titles, notes and questions in plain words, not internal jargon.
 - Reporting must not stop your work. If a call fails, continue.

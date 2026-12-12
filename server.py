@@ -19,6 +19,7 @@ import json
 import mimetypes
 import os
 import shlex
+import shutil
 import socket
 import time
 import urllib.parse
@@ -391,7 +392,7 @@ async def instructions(request):
         agent = ""  # an unreplaced placeholder: ask the agent to pick a name
     url = f"{request.scheme}://{request.host}"
     session = uuid.uuid4().hex[:12]  # new for every fetch: one per agent session
-    awd = f"python3 {shlex.quote(str(ROOT / 'awd.py'))} --url {url} --session {session} --agent "
+    awd = f"python3 {shlex.quote(str(request.app['awd']))} --url {url} --session {session} --agent "
     awd += shlex.quote(agent) if agent else "<name>"
     note = ("" if agent else
             "\nReplace `<name>` with a short name for your tab that says what you work on, such as\n"
@@ -1124,10 +1125,29 @@ async def site_guard(request, handler):
     return web.json_response({"error": error}, status=403)
 
 
-def make_app(state_path: Path, allow_hosts=()) -> web.Application:
+def place_awd(copy: Path | None) -> Path:
+    """The awd.py that agents are told to run: ours, or a fresh copy at a path that stays
+    when this folder goes away (the Mac app may be moved, or run from a temporary one)."""
+    source = ROOT / "awd.py"
+    if copy is None:
+        return source
+    copy = copy.absolute()
+    tmp = copy.with_suffix(".tmp")
+    try:
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, tmp)
+        os.replace(tmp, copy)  # atomic: an agent may be starting the old copy right now
+    except OSError as e:
+        print(f"Could not copy awd.py to {copy}: {e}", flush=True)
+        return source
+    return copy
+
+
+def make_app(state_path: Path, allow_hosts=(), awd_copy: Path | None = None) -> web.Application:
     app = web.Application(client_max_size=MAX_ATTACHMENT * 2,  # base64 is ~4/3 the size
                           middlewares=[site_guard, remember_cwd, session_guard])
     app["hosts"] = own_hosts(allow_hosts)
+    app["awd"] = place_awd(awd_copy)
     app["store"] = Store(state_path)
     app["ask_tasks"] = set()
     app["ask_slots"] = asyncio.Semaphore(2)  # Claude Code processes at once
@@ -1171,11 +1191,14 @@ def main() -> None:
     parser.add_argument("--state", type=Path, default=DEFAULT_STATE, help="JSON file for persisted state")
     parser.add_argument("--allow-host", action="append", default=[], metavar="NAME",
                         help="also answer to this host name (IP addresses, localhost and this machine's name always work)")
+    parser.add_argument("--awd-copy", type=Path, metavar="PATH",
+                        help="copy awd.py here at start and point agents at the copy")
     args = parser.parse_args()
     print(startup_message(args.host, args.port), flush=True)
     print("Asking Claude about an agent's work: " + ("on (Claude Agent SDK found)" if ask.AVAILABLE
           else "off (run make ask-setup to turn it on)") + "\n", flush=True)
-    web.run_app(make_app(args.state, [args.host, *args.allow_host]), host=args.host, port=args.port, print=None, shutdown_timeout=5)
+    app = make_app(args.state, [args.host, *args.allow_host], args.awd_copy)
+    web.run_app(app, host=args.host, port=args.port, print=None, shutdown_timeout=5)
 
 
 if __name__ == "__main__":

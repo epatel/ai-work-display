@@ -34,7 +34,8 @@ about 60 MB. Ask Claude is off in the app, because the Claude Agent SDK is not b
   gives agents the port in use.
 - State and attachments are kept in `~/Library/Application Support/AgentWorkDisplay/`
   (`state.json` and `media/`), not in the repo's `data/`.
-- Agents connect as usual: `/instructions` points them at the `awd.py` inside the app.
+- Agents connect as usual. The app copies `awd.py` to its Application Support folder at each
+  start and `/instructions` points there, so agents keep working when the app is moved.
   They need a `python3` of their own to run it.
 - Server output goes to `~/Library/Logs/AgentWorkDisplay/server.log` (View → Show Server Log).
 - Closing the window keeps the app and the server running, so agents can keep reporting.

@@ -50,6 +50,7 @@ Options: `.venv/bin/python server.py --host 0.0.0.0 --port 8765 --state data/sta
 The server listens on localhost only, unless you pass another `--host`. It has no authentication.
 It refuses requests from other websites, and host names it does not know (`403`). IP addresses,
 `localhost`, the `--host` value and this machine's name work; add others with `--allow-host NAME`.
+`--awd-copy PATH` copies `awd.py` to a fixed place at start and points agents there (the Mac app uses it).
 
 On a Mac, `make -C wrappers/macos install` builds an app that shows the page in its own
 window, with a Dock badge when an agent needs attention. It carries its own Python and

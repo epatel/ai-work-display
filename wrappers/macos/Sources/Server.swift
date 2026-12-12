@@ -10,6 +10,10 @@ final class Server {
     let preferredPort: Int
     private(set) var port: Int
     private static let portsToTry = 10
+    /// Agents run awd.py from here, not from inside the app: that path disappears when the
+    /// app is moved, or quits while macOS runs a download from a temporary folder.
+    private static let awdCopy = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/AgentWorkDisplay/awd.py")
     let stateURL: URL
     let logURL: URL
     private var process: Process?
@@ -100,7 +104,7 @@ final class Server {
         let p = Process()
         p.executableURL = resources.appendingPathComponent("python/bin/python3")
         p.arguments = ["-E", "-s", "-B", "server.py", "--host", "127.0.0.1", "--port", String(port),
-                       "--state", stateURL.path]
+                       "--state", stateURL.path, "--awd-copy", Self.awdCopy.path]
         p.currentDirectoryURL = resources.appendingPathComponent("server", isDirectory: true)
         attachLog(to: p)
         do { try p.run() } catch { return "Could not start the server: \(error.localizedDescription)" }
