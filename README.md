@@ -108,6 +108,8 @@ output is what you see. `statusline --then "bash ~/.claude/statusline-command.sh
 - A tick on the 5h and 7d bars marks how much of the window has gone by, as the status
   line's pace marker does. Its color says where the current pace ends at the reset:
   green under 75%, amber under 100%, red under 120%, violet past that.
+- The context percentage is the one Claude Code reports. With a compact limit it can be a
+  share of that limit, not of the full window. Point at the meter to see the tokens and both.
 - The context meter belongs to the tab whose `awd` calls come from the same Claude Code
   session (`awd` sends `CLAUDE_CODE_SESSION_ID` with each call). An agent that does not
   send one is matched by folder instead.

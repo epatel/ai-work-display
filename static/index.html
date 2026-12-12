@@ -475,6 +475,17 @@ function pace(used, resetsAt, length) {
   const tier = projected == null ? "" : projected < 75 ? "p-easy" : projected < 100 ? "p-close" : projected < 120 ? "p-over" : "p-runaway";
   return { at, projected, tier };
 }
+// Claude Code's percentage can be of a smaller limit than the window (a compact limit).
+// It does not send that limit, so it is worked out from the rounded percentage: "about".
+function contextUse({ used_percentage: pct, total_input_tokens: tokens, context_window_size: size }) {
+  if (!tokens || !size) return `${pct}% of the context used`;
+  const k = (n) => `${Math.round(n / 1000).toLocaleString("en")}k`;
+  const ofWindow = tokens / size * 100;
+  if (Math.abs(pct - ofWindow) < 2) return `${pct}% of the context window used (${k(tokens)} of ${k(size)} tokens)`;
+  return `${pct}% used, as Claude Code reports it: ${k(tokens)} tokens of a limit of about ${k(tokens / pct * 100)}, ` +
+    `probably where it compacts the conversation. That is ${Math.round(ofWindow)}% of the full ${k(size)} window`;
+}
+
 function meter(label, pct, title, ts, mark) {
   const p = Math.max(0, Math.min(100, pct)), level = p >= 80 ? "high" : p >= 50 ? "mid" : "low";
   const stale = Date.now() / 1000 - ts > STALE ? " stale" : "";
@@ -491,7 +502,7 @@ function paceText(mark) {
 function renderUsage() {
   const out = [], limits = usage?.limits, owner = mainOf(current), ctx = owner && usage?.contexts?.[owner];
   if (ctx) out.push(meter("context", ctx.used_percentage,
-    `${owner}: ${ctx.used_percentage}% of the context window used` + (ctx.model ? ` (${ctx.model})` : ""), ctx.ts));
+    `${owner}: ${contextUse(ctx)}` + (ctx.model ? ` (${ctx.model})` : ""), ctx.ts));
   for (const [key, label, name] of [["five_hour", "5h", "5-hour"], ["seven_day", "7d", "weekly"]]) {
     const w = limits?.[key];
     if (w?.used_percentage == null || (w.resets_at && w.resets_at * 1000 < Date.now())) continue;
