@@ -13,19 +13,55 @@ make check      # builds it, runs the smoke test with its Python, then starts an
 
 ## What is inside
 
+Two processes: the Swift app, and the Python server it starts. The server listens on
+`127.0.0.1` only.
+
+```mermaid
+flowchart TB
+  subgraph swift["Process 1: the Swift app"]
+    main["main.swift<br>window, Dock badge"]
+    web["Web view<br>shows the page"]
+    srv["Server.swift<br>picks port, starts server"]
+    main --> web
+    main --> srv
+  end
+  subgraph py["Process 2: the Python server, bundled"]
+    server["server.py<br>127.0.0.1"]
+    ask["ask.py"]
+    server --> ask
+  end
+  srv == "starts and stops" ==> server
+  web <-- "live page" --> server
+  server --> state[("state.json<br>media, log")]
+  server <-- "awd.py" --> agents["Your agents"]
+  ask --> claude["Your Claude Code"]
+```
+
 - `Contents/Resources/python`: CPython from
   [python-build-standalone](https://github.com/astral-sh/python-build-standalone), pinned by
   release and sha256 in the `Makefile`, with Tk, IDLE, headers and pip removed. The
   packages in `requirements-app.txt` (aiohttp and its dependencies, hash-locked) are
   installed into it. After changing `../../requirements.txt`, run `make lock` (needs `uv`).
-- `Contents/Resources/server`: `server.py`, `ask.py`, `awd.py`, `AGENT_PROMPT.md` and
-  `static/` (with mermaid), copied from the repo at build time. Rebuild the app to pick up
+- `Contents/Resources/server`: `server.py`, `origin.py`, `ask.py`, `awd.py`,
+  `AGENT_PROMPT.md` and `static/` (with mermaid), copied from the repo at build time. Rebuild the app to pick up
   server changes.
 
 The app is built for the architecture of the Mac that builds it (arm64 or x86_64). It is
 about 60 MB. Ask Claude works when Claude Code is installed on the Mac; it is not bundled.
 
 ## What it does
+
+At start:
+
+```mermaid
+flowchart LR
+  A[App opens] --> B{"A display server on<br>ports 8765 to 8774?"}
+  B -- yes --> C[Use it, and leave it<br>running on quit]
+  B -- no --> D[Start the bundled server<br>on the first free port]
+  D --> E[Wait until it answers]
+  C --> F[Show the page]
+  E --> F
+```
 
 - On launch it checks for a server on `127.0.0.1:8765`. If one is running (for example from
   `make run` in the repo), the app uses it and leaves it running on quit. If not, it starts
