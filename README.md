@@ -48,6 +48,8 @@ make tools          # ast status (agent tools); make tools_update runs ast updat
 
 Options: `.venv/bin/python server.py --host 0.0.0.0 --port 8765 --state data/state.json`.
 The server listens on localhost only, unless you pass another `--host`. It has no authentication.
+It refuses requests from other websites, and host names it does not know (`403`). IP addresses,
+`localhost`, the `--host` value and this machine's name work; add others with `--allow-host NAME`.
 
 On a Mac, `make -C wrappers/macos install` builds an app that shows the page in its own
 window, with a Dock badge when an agent needs attention. It carries its own Python and

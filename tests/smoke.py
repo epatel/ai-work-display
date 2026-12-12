@@ -5,6 +5,7 @@ agent protocol through awd.py, the way an agent does. Standard library only.
     make check
 """
 
+import http.client
 import json
 import os
 import socket
@@ -38,6 +39,17 @@ def post(url: str, data: dict):
         return json.loads(r.read())
 
 
+def status(url: str, headers: dict, data: dict | None = None) -> int:
+    """The HTTP status of a request with these headers, as a browser would send it."""
+    address, _, path = url.removeprefix("http://").partition("/")
+    conn = http.client.HTTPConnection(address, timeout=5)  # urllib cannot ask for a WebSocket
+    try:
+        conn.request("GET" if data is None else "POST", f"/{path}", data and json.dumps(data), headers)
+        return conn.getresponse().status
+    finally:
+        conn.close()
+
+
 def wait_until_up(base: str, server: subprocess.Popen) -> None:
     for _ in range(100):
         if server.poll() is not None:
@@ -63,10 +75,32 @@ def run(tmp: str) -> None:
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         wait_until_up(base, server)
+        other_sites(base)
         protocol(base, tmp)
     finally:
         server.terminate()
         server.wait(10)
+
+
+def other_sites(base: str) -> None:
+    """No login, so other websites open in the same browser must be kept out."""
+    evil = {"Origin": "https://evil.example", "Content-Type": "text/plain"}  # needs no CORS preflight
+    feedback = base + "/api/agents/victim/feedback"
+    check(status(feedback, evil, {"text": "hi"}) == 403, "another website cannot message an agent")
+    check(status(feedback, {"Origin": "null"}, {"text": "hi"}) == 403, "a sandboxed page cannot message an agent")
+    check("victim" not in get(base + "/api/agents"), "a refused message leaves no trace")
+    upgrade = {"Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13",
+               "Sec-WebSocket-Key": "AAAAAAAAAAAAAAAAAAAAAA=="}
+    check(status(base + "/ws", {**upgrade, "Origin": "https://evil.example"}) == 403,
+          "another website cannot open the WebSocket")
+    check(status(base + "/ws", {**upgrade, "Origin": base}) == 101, "the page can open the WebSocket")
+    check(status(base + "/api/agents", {"Host": "evil.example"}) == 403, "a foreign host name is refused (DNS rebinding)")
+    check(status(base + "/api/agents", {"Host": base.replace("http://127.0.0.1", "localhost")}) == 200, "localhost works")
+    image = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"}
+    check(status(feedback, image) == 403, "an image tag on another website cannot read an agent's messages")
+    link = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+    check(status(base + "/", link) == 200, "a link from another website opens the page")
+    check(status(base + "/", {**link, "Sec-Fetch-Dest": "iframe"}) == 403, "another website cannot frame the page")
 
 
 def protocol(base: str, tmp: str) -> None:
