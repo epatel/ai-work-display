@@ -188,14 +188,15 @@ def images(base: str) -> None:
 
 def stand_in(tmp: str) -> str:
     """A claude that answers with how it was called, so the test needs no account."""
-    path = Path(tmp) / "claude"
-    path.write_text(f"""#!{PY}
+    path, script = Path(tmp) / "claude", Path(tmp) / "claude.py"
+    path.write_text(f'#!/bin/sh\nexec "{PY}" "{script}" "$@"\n')  # a #! line cannot hold a path with spaces
+    script.write_text("""\
 import json, os, sys
 asked = sys.stdin.read()
 if "FAIL" in asked:
     sys.exit("broken on purpose")
-print(json.dumps({{"is_error": "LOGIN" in asked, "result": "Please log in" if "LOGIN" in asked else json.dumps(
-    {{"args": sys.argv[1:], "asked": asked, "files": os.listdir(), "nested": "CLAUDECODE" in os.environ}})}}))
+print(json.dumps({"is_error": "LOGIN" in asked, "result": "Please log in" if "LOGIN" in asked else json.dumps(
+    {"args": sys.argv[1:], "asked": asked, "files": os.listdir(), "nested": "CLAUDECODE" in os.environ})}))
 """)
     path.chmod(0o755)
     return str(path)
