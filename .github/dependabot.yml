@@ -5,6 +5,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      codeql-action:  # its parts must all be the same version, so update them in one pull request
+        patterns: ["github/codeql-action/*"]
   # the hash-locked tools the workflows install (.github/requirements, make ci-locks)
   - package-ecosystem: pip
     directory: /.github/requirements
